@@ -1,0 +1,12 @@
+name: RTM_Swords_Mod
+version: '${project.version}'
+main: dev.rtm.RtmSwords
+api-version: '1.21'
+author: AkEditorzz
+authors: [AkEditorzz]
+description: RTM Swords Mod - custom weapons, mana and spells. Made by AkEditorzz.
+prefix: RTM Swords Mod
+permissions:
+  rtm.admin:
+    description: Use /rtm:give, /rtm:setmana and /rtm:resetcd
+    default: op

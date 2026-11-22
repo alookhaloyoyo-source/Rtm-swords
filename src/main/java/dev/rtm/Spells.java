@@ -1,0 +1,650 @@
+package dev.rtm;
+
+import org.bukkit.Bukkit;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.Block;
+import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.Creeper;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Spider;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** All spells. Weapon spells are cast with F while holding their weapon; every spell can also be cast with the Mana Wand or /rtm:cast. */
+public final class Spells {
+
+    public enum Spell {
+        PREDATOR("Predator", 20, 10, false),
+        GREAT_SAGE("Great Sage", 0, 0, false),
+        WATER_BLADE("Water Blade", 15, 3, false),
+        STICKY_THREAD("Sticky Steel Thread", 20, 10, false),
+        BLACK_LIGHTNING("Black Lightning", 40, 15, false),
+        MAGIC_SENSE("Magic Sense", 10, 20, false),
+        SLIME_FORM("Slime Form", 50, 60, false),
+        BLACK_FLAME("Black Flame", 60, 25, false),
+        GRAVITY_COLLAPSE("Gravity Collapse", 100, 120, false),
+        MANA_CANNON("Mana Cannon", 45, 20, false),
+        // sword-free utility spells
+        BLINK("Blink", 25, 8, true),
+        MEND("Mend", 35, 15, true),
+        MANA_SHIELD("Mana Shield", 30, 20, true);
+
+        public final String label;
+        public final int cost;
+        public final int cd;
+        /** Utility spells are not tied to a weapon and never get the no-weapon surcharge. */
+        public final boolean util;
+
+        Spell(String label, int cost, int cd, boolean util) {
+            this.label = label;
+            this.cost = cost;
+            this.cd = cd;
+            this.util = util;
+        }
+
+        public static Spell byName(String n) {
+            String k = n.toUpperCase().replace(' ', '_').replace('-', '_');
+            for (Spell s : values()) if (s.name().equals(k)) return s;
+            return null;
+        }
+    }
+
+    /** Casting a weapon spell without its weapon (wand or command) costs 25% more mana. */
+    public static double surcharge(Spell s) {
+        return s.util ? 1.0 : 1.25;
+    }
+
+    private record Trait(String type, long until) { }
+
+    private static final class Flame {
+        long until;
+        Player src;
+        long nextDmg;
+    }
+
+    private record Spread(LivingEntity e, Player src) { }
+
+    private final RtmSwords pl;
+    private final NamespacedKey scaleKey;
+    private final Map<UUID, Long> slimeUntil = new HashMap<>();
+    private final Map<UUID, Long> senseUntil = new HashMap<>();
+    private final Map<UUID, Long> cannonFree = new HashMap<>();
+    private final Map<UUID, Long> scytheBonus = new HashMap<>();
+    private final Map<UUID, Long> flameArmed = new HashMap<>();
+    private final Map<UUID, Trait> traits = new HashMap<>();
+    private final Map<UUID, Flame> flames = new HashMap<>();
+    private final Map<UUID, Long> creeperIcd = new HashMap<>();
+
+    Spells(RtmSwords pl) {
+        this.pl = pl;
+        this.scaleKey = new NamespacedKey(pl, "slime_scale");
+    }
+
+    // ------------------------------------------------------------------ entry points
+
+    public static Spell forKind(Items.Kind k) {
+        if (k == null) return null;
+        return switch (k) {
+            case HAMMER -> Spell.GRAVITY_COLLAPSE;
+            case SCYTHE -> Spell.STICKY_THREAD;
+            case BOW -> Spell.MAGIC_SENSE;
+            case KATANA -> Spell.WATER_BLADE;
+            case AXE -> Spell.BLACK_FLAME;
+            case DAGGERS -> Spell.GREAT_SAGE;
+            case GAUNTLET -> Spell.MANA_CANNON;
+            case VAMPIRE -> Spell.PREDATOR;
+            case WHIP -> Spell.BLACK_LIGHTNING;
+            default -> null;
+        };
+    }
+
+    /** F pressed while holding a weapon. */
+    public void castFromItem(Player p, ItemStack held, boolean sneak) {
+        Items.Id id = Items.idOf(held);
+        if (id == null) return;
+        if (id == Items.Id.MANA_WAND) {
+            wandCast(p, held, sneak);
+            return;
+        }
+        Items.Kind k = Items.kindOf(held);
+        Spell s = forKind(k);
+        if (id == Items.Id.SHAPESHIFTER && (sneak || s == null)) s = Spell.SLIME_FORM;
+        if (s == null) return;
+        cast(p, s, held, k, false);
+    }
+
+    /** Mana Wand: right-click casts the selected spell, sneak + right-click selects the next one. */
+    public void wandCast(Player p, ItemStack wand, boolean selectNext) {
+        int n = Spell.values().length;
+        if (selectNext) {
+            int i = Math.floorMod(Items.wandIndex(wand) + 1, n);
+            Items.setWandIndex(wand, i);
+            p.getInventory().setItemInMainHand(wand);
+            pl.mana.flash(p, "Wand spell: " + Spell.values()[i].label);
+            Fx.sound(p.getLocation(), "block.amethyst_block.chime", 1f, 1.5f);
+            return;
+        }
+        cast(p, Items.wandSpell(wand), wand, Items.Kind.WAND, true);
+    }
+
+    public void wandPrevious(Player p, ItemStack wand) {
+        int n = Spell.values().length;
+        int i = Math.floorMod(Items.wandIndex(wand) - 1, n);
+        Items.setWandIndex(wand, i);
+        p.getInventory().setItemInMainHand(wand);
+        pl.mana.flash(p, "Wand spell: " + Spell.values()[i].label);
+        Fx.sound(p.getLocation(), "block.amethyst_block.chime", 1f, 1.2f);
+    }
+
+    /**
+     * Core cast routine. "free" means the spell is not coming from its own weapon (wand or command),
+     * so weapon spells cost 25% more and skip weapon-only bonuses.
+     */
+    public boolean cast(Player p, Spell s, ItemStack held, Items.Kind k, boolean free) {
+        Mana mana = pl.mana;
+        Cooldowns cd = pl.cooldowns;
+
+        if (s == Spell.GREAT_SAGE) {
+            boolean on = !mana.sage(p);
+            if (on && mana.get(p) < 4) {
+                mana.flash(p, "Not enough mana for Great Sage");
+                return false;
+            }
+            mana.setSage(p, on);
+            mana.flash(p, "Great Sage " + (on ? "ON  (2 mana/s)" : "OFF"));
+            Fx.sound(p.getLocation(), "block.beacon.activate", 0.7f, on ? 1.6f : 0.8f);
+            Fx.puff(p.getEyeLocation(), Particle.ENCHANT, 25, 0.5);
+            return true;
+        }
+
+        String key = "spell_" + s.name().toLowerCase();
+        if (!cd.check(p, key)) return false;
+
+        boolean full = s == Spell.GRAVITY_COLLAPSE;
+        if (full && mana.get(p) < mana.max(p) - 0.5) {
+            mana.flash(p, "Gravity Collapse needs full mana");
+            return false;
+        }
+        double cost = full ? mana.max(p) : s.cost * (free ? surcharge(s) : 1.0);
+
+        double manaBefore = mana.get(p);
+        double hpBefore = p.getHealth();
+        if (!mana.spend(p, Math.ceil(cost), !full)) return false;
+
+        boolean ok = switch (s) {
+            case PREDATOR -> predator(p, k == Items.Kind.VAMPIRE);
+            case WATER_BLADE -> waterBlade(p, k == Items.Kind.KATANA ? Items.mode(held) : null);
+            case STICKY_THREAD -> stickyThread(p, k == Items.Kind.SCYTHE);
+            case BLACK_LIGHTNING -> blackLightning(p);
+            case MAGIC_SENSE -> magicSense(p);
+            case SLIME_FORM -> slimeForm(p);
+            case BLACK_FLAME -> blackFlame(p, k == Items.Kind.AXE);
+            case GRAVITY_COLLAPSE -> gravityCollapse(p);
+            case MANA_CANNON -> manaCannon(p);
+            case BLINK -> blink(p);
+            case MEND -> mend(p);
+            case MANA_SHIELD -> manaShield(p);
+            default -> false;
+        };
+
+        if (!ok) { // refund
+            mana.set(p, manaBefore);
+            AttributeInstance mh = p.getAttribute(Attribute.MAX_HEALTH);
+            double cap = mh == null ? 20 : mh.getValue();
+            p.setHealth(Math.max(1.0, Math.min(hpBefore, cap)));
+            return false;
+        }
+        cd.start(p, key, s.cd);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ the spells
+
+    private boolean predator(Player p, boolean vampire) {
+        LivingEntity t = Fx.target(p, 6);
+        if (t == null || t instanceof Player) {
+            pl.mana.flash(p, "Predator: no mob in reach");
+            return false;
+        }
+        AttributeInstance mh = t.getAttribute(Attribute.MAX_HEALTH);
+        double max = mh == null ? 20 : mh.getValue();
+        if (Fx.isBoss(t) || t.getHealth() > max * 0.3) {
+            pl.mana.flash(p, "Predator: target must be under 30% health");
+            return false;
+        }
+        String type = null;
+        if (t instanceof Spider) type = "SPIDER";
+        else if (t instanceof Creeper) type = "CREEPER";
+        else if (t instanceof AbstractSkeleton) type = "SKELETON";
+
+        Location tl = t.getLocation().add(0, 1, 0);
+        Fx.hurt(t, 10000, p);
+        pl.mana.add(p, 15);
+        Fx.line(tl, p.getEyeLocation(), 60, 255, 160);
+        Fx.sound(p.getLocation(), "entity.generic.eat", 1f, 0.6f);
+
+        if (type != null) {
+            traits.put(p.getUniqueId(), new Trait(type, System.currentTimeMillis() + 60000));
+            pl.mana.flash(p, "Predator: gained " + type.toLowerCase() + " trait (60s)");
+        }
+        if (vampire) {
+            double heal = Fx.isNight(p.getWorld()) ? 12 : 6;
+            AttributeInstance pm = p.getAttribute(Attribute.MAX_HEALTH);
+            p.setHealth(Math.min(pm == null ? 20 : pm.getValue(), p.getHealth() + heal));
+        }
+        return true;
+    }
+
+    private boolean waterBlade(Player p, Items.Element element) {
+        Location eye = p.getEyeLocation();
+        Vector dir = eye.getDirection().normalize();
+        Set<UUID> hit = new HashSet<>();
+        Location pt = eye.clone();
+        for (int i = 0; i < 30; i++) {
+            pt.add(dir.clone().multiply(0.5));
+            if (!pt.getBlock().isPassable()) break;
+            Fx.dust(pt, 60, 140, 255, 1.4f, 2, 0.1);
+            if (hit.size() >= 3) continue;
+            for (LivingEntity t : Fx.near(pt, 1.0, p)) {
+                if (hit.size() >= 3) break;
+                if (hit.add(t.getUniqueId())) {
+                    Fx.hurt(t, 6, p);
+                    if (element != null) pl.abilities.applyElement(p, t, element, true);
+                }
+            }
+        }
+        Fx.sound(eye, "entity.player.attack.sweep", 1f, 1.4f);
+        return true;
+    }
+
+    private boolean stickyThread(Player p, boolean scythe) {
+        LivingEntity t = Fx.target(p, 12);
+        if (t == null) {
+            pl.mana.flash(p, "No target within 12 blocks");
+            return false;
+        }
+        Fx.line(p.getEyeLocation().subtract(0, 0.3, 0), t.getEyeLocation(), 255, 255, 255);
+        Location tl = t.getLocation();
+        Vector toP = p.getLocation().toVector().subtract(tl.toVector());
+        double dist = toP.length();
+        if (dist > 4) {
+            Location dest = tl.clone().add(toP.normalize().multiply(3));
+            if (dest.getBlock().isPassable() && dest.clone().add(0, 1, 0).getBlock().isPassable()) t.teleport(dest);
+        }
+        pl.roots.apply(t, 3.0, Roots.Style.WEB, 0, p);
+        if (scythe) scytheBonus.put(p.getUniqueId(), System.currentTimeMillis() + 8000);
+        return true;
+    }
+
+    private boolean blackLightning(Player p) {
+        World w = p.getWorld();
+        Location eye = p.getEyeLocation();
+        RayTraceResult r = w.rayTrace(eye, eye.getDirection(), 25, FluidCollisionMode.NEVER, true, 0.6,
+                en -> en instanceof LivingEntity && !en.equals(p));
+        Location at;
+        if (r != null) {
+            at = r.getHitPosition().toLocation(w);
+        } else {
+            at = eye.clone().add(eye.getDirection().multiply(20));
+            RayTraceResult g = w.rayTraceBlocks(at, new Vector(0, -1, 0), 30, FluidCollisionMode.NEVER, true);
+            if (g != null) at = g.getHitPosition().toLocation(w);
+        }
+        double radius = pl.abilities.comboFull(p) ? 5 : 3;
+        w.strikeLightningEffect(at);
+        Fx.dust(at.clone().add(0, 0.5, 0), 20, 20, 20, 2.0f, 40, radius / 2);
+        Fx.ring(at.clone().add(0, 0.2, 0), radius, 24, 40, 0, 60);
+        for (LivingEntity t : Fx.near(at, radius, p)) {
+            Fx.hurt(t, 10, p);
+            pl.roots.apply(t, 2.0, Roots.Style.STUN, 0, p);
+        }
+        return true;
+    }
+
+    private boolean magicSense(Player p) {
+        int n = 0;
+        for (LivingEntity t : Fx.near(p.getLocation(), 30, p)) {
+            if (t instanceof Player) continue;
+            t.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 200, 0, false, false));
+            n++;
+        }
+        senseUntil.put(p.getUniqueId(), System.currentTimeMillis() + 10000);
+        pl.mana.flash(p, "Magic Sense: " + n + " creatures revealed");
+        Fx.sound(p.getLocation(), "block.beacon.ambient", 1f, 1.8f);
+        Fx.ring(p.getLocation().add(0, 0.2, 0), 6, 30, 120, 255, 255);
+        return true;
+    }
+
+    private boolean slimeForm(Player p) {
+        slimeUntil.put(p.getUniqueId(), System.currentTimeMillis() + 15000);
+        AttributeInstance sc = p.getAttribute(Attribute.SCALE);
+        if (sc != null) {
+            removeScale(p);
+            sc.addTransientModifier(new AttributeModifier(scaleKey, -0.5, AttributeModifier.Operation.ADD_SCALAR));
+        }
+        Fx.sound(p.getLocation(), "entity.slime.squish", 1f, 1f);
+        Fx.puff(p.getLocation().add(0, 0.5, 0), Particle.HAPPY_VILLAGER, 25, 0.5);
+        pl.mana.flash(p, "Slime Form: half damage, no fall damage, tiny (15s)");
+        return true;
+    }
+
+    private boolean blackFlame(Player p, boolean axe) {
+        if (axe) {
+            flameArmed.put(p.getUniqueId(), System.currentTimeMillis() + 15000);
+            pl.mana.flash(p, "Your axe is wreathed in black flame - throw it!");
+            Fx.sound(p.getLocation(), "entity.blaze.shoot", 1f, 0.5f);
+            Fx.puff(p.getEyeLocation(), Particle.SOUL_FIRE_FLAME, 20, 0.4);
+            return true;
+        }
+        LivingEntity t = Fx.target(p, 20);
+        if (t == null) {
+            pl.mana.flash(p, "Black Flame: no target within 20 blocks");
+            return false;
+        }
+        ignite(t, p);
+        Fx.line(p.getEyeLocation().subtract(0, 0.3, 0), t.getEyeLocation(), 20, 20, 20);
+        Fx.sound(t.getLocation(), "entity.blaze.shoot", 1f, 0.5f);
+        return true;
+    }
+
+    private boolean gravityCollapse(Player p) {
+        World w = p.getWorld();
+        Location eye = p.getEyeLocation();
+        Vector dir = eye.getDirection().normalize();
+        RayTraceResult r = w.rayTraceBlocks(eye, dir, 12, FluidCollisionMode.NEVER, true);
+        final Location center = (r != null ? r.getHitPosition().toLocation(w) : eye.clone().add(dir.clone().multiply(8))).add(0, 1, 0);
+
+        List<LivingEntity> targets = Fx.near(center, 10, p);
+        pl.mana.set(p, 0);
+        p.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 100, 0, false, true));
+        Fx.sound(center, "entity.warden.sonic_charge", 1.5f, 0.6f);
+
+        new BukkitRunnable() {
+            int t = 0;
+
+            @Override
+            public void run() {
+                t++;
+                double rad = Math.max(0.5, 10.0 - t * 0.8);
+                Fx.ring(center, rad, 20, 120, 30, 200);
+                for (LivingEntity e : targets) {
+                    if (!e.isValid() || e.getWorld() != center.getWorld()) continue;
+                    Vector v = center.toVector().subtract(e.getLocation().toVector());
+                    double d = v.length();
+                    if (d > 0.5) e.setVelocity(v.normalize().multiply(Math.min(1.2, d * 0.35)));
+                }
+                if (t >= 12) {
+                    cancel();
+                    Fx.puff(center, Particle.EXPLOSION, 3, 1.0);
+                    Fx.sound(center, "entity.generic.explode", 1.5f, 0.6f);
+                    for (LivingEntity e : targets) {
+                        if (!e.isValid() || e.getWorld() != center.getWorld()) continue;
+                        if (e.getLocation().distance(center) > 4.5) continue;
+                        double dmg = 20 + (pl.roots.isPinned(e, Roots.Style.GRAVITY) ? 10 : 0);
+                        Fx.hurt(e, dmg, p);
+                    }
+                }
+            }
+        }.runTaskTimer(pl, 0L, 1L);
+        return true;
+    }
+
+    private boolean manaCannon(Player p) {
+        Location start = p.getEyeLocation();
+        Vector dir = start.getDirection().normalize();
+        Fx.sound(start, "entity.blaze.shoot", 1f, 0.6f);
+        new BukkitRunnable() {
+            final Location at = start.clone().add(dir.clone().multiply(1.0));
+            int steps = 0;
+
+            @Override
+            public void run() {
+                for (int i = 0; i < 2; i++) {
+                    at.add(dir.clone().multiply(0.5));
+                    boolean hitEntity = !Fx.near(at, 1.0, p).isEmpty();
+                    if (!at.getBlock().isPassable() || hitEntity || ++steps >= 40) {
+                        detonate();
+                        return;
+                    }
+                    Fx.dust(at, 90, 170, 255, 2.0f, 3, 0.1);
+                }
+            }
+
+            private void detonate() {
+                cancel();
+                pl.abilities.explode(p, at, 3, 14, 8);
+                cannonFree.put(p.getUniqueId(), System.currentTimeMillis() + 10000L);
+            }
+        }.runTaskTimer(pl, 0L, 1L);
+        return true;
+    }
+
+    // ---- sword-free utility spells
+
+    private boolean blink(Player p) {
+        Location eye = p.getEyeLocation();
+        Vector dir = eye.getDirection().normalize();
+        RayTraceResult r = p.getWorld().rayTraceBlocks(eye, dir, 12, FluidCollisionMode.NEVER, true);
+        double dist = r == null ? 12 : Math.max(0, r.getHitPosition().distance(eye.toVector()) - 0.8);
+        if (dist < 1.5) {
+            pl.mana.flash(p, "Blink: something is in the way");
+            return false;
+        }
+        Location dest = eye.clone().add(dir.multiply(dist)).subtract(0, 1.62, 0);
+        for (int i = 0; i < 3 && !(dest.getBlock().isPassable() && dest.clone().add(0, 1, 0).getBlock().isPassable()); i++) {
+            dest.add(0, 1, 0);
+        }
+        if (!(dest.getBlock().isPassable() && dest.clone().add(0, 1, 0).getBlock().isPassable())) {
+            pl.mana.flash(p, "Blink: no room to land");
+            return false;
+        }
+        Fx.puff(p.getLocation().add(0, 1, 0), Particle.PORTAL, 40, 0.5);
+        dest.setYaw(p.getLocation().getYaw());
+        dest.setPitch(p.getLocation().getPitch());
+        p.teleport(dest);
+        p.setFallDistance(0);
+        Fx.puff(dest.clone().add(0, 1, 0), Particle.REVERSE_PORTAL, 40, 0.5);
+        Fx.sound(dest, "entity.enderman.teleport", 1f, 1.2f);
+        return true;
+    }
+
+    private boolean mend(Player p) {
+        AttributeInstance mh = p.getAttribute(Attribute.MAX_HEALTH);
+        double max = mh == null ? 20 : mh.getValue();
+        if (p.getHealth() >= max) {
+            pl.mana.flash(p, "Mend: you are already at full health");
+            return false;
+        }
+        p.setHealth(Math.min(max, p.getHealth() + 12));
+        Fx.puff(p.getLocation().add(0, 1, 0), Particle.HAPPY_VILLAGER, 30, 0.5);
+        Fx.sound(p.getLocation(), "entity.player.levelup", 0.8f, 1.4f);
+        return true;
+    }
+
+    private boolean manaShield(Player p) {
+        p.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 200, 2, false, true));
+        p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 200, 0, false, false));
+        Fx.ring(p.getLocation().add(0, 1, 0), 1.2, 24, 70, 130, 255);
+        Fx.sound(p.getLocation(), "block.beacon.activate", 1f, 1.5f);
+        pl.mana.flash(p, "Mana Shield: +6 hearts of absorption for 10s");
+        return true;
+    }
+
+    // ------------------------------------------------------------------ black flame
+
+    public void ignite(LivingEntity t, Player src) {
+        Flame f = flames.get(t.getUniqueId());
+        if (f == null) {
+            f = new Flame();
+            f.nextDmg = System.currentTimeMillis() + 1000;
+            flames.put(t.getUniqueId(), f);
+        }
+        f.until = System.currentTimeMillis() + 6000;
+        f.src = src;
+    }
+
+    /** True (and consumed) if the player's axe was armed with Black Flame. */
+    public boolean consumeFlame(Player p) {
+        Long u = flameArmed.remove(p.getUniqueId());
+        return u != null && u > System.currentTimeMillis();
+    }
+
+    // ------------------------------------------------------------------ state queries
+
+    public boolean slimeActive(Player p) {
+        return slimeUntil.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
+    }
+
+    public long slimeLeft(Player p) {
+        long l = slimeUntil.getOrDefault(p.getUniqueId(), 0L) - System.currentTimeMillis();
+        return l > 0 ? (l + 999) / 1000 : 0;
+    }
+
+    public boolean senseActive(Player p) {
+        return senseUntil.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
+    }
+
+    public boolean cannonFree(Player p) {
+        return cannonFree.getOrDefault(p.getUniqueId(), 0L) > System.currentTimeMillis();
+    }
+
+    /** True once if the Sticky Steel Thread bonus is active. */
+    public boolean consumeScytheBonus(Player p) {
+        Long u = scytheBonus.remove(p.getUniqueId());
+        return u != null && u > System.currentTimeMillis();
+    }
+
+    public boolean hasTrait(Player p, String type) {
+        Trait t = traits.get(p.getUniqueId());
+        return t != null && t.type().equals(type) && t.until() > System.currentTimeMillis();
+    }
+
+    /** Creeper trait: small blast on hit, with a 1.5s internal cooldown. */
+    public void creeperBlast(Player p, LivingEntity victim) {
+        long now = System.currentTimeMillis();
+        if (creeperIcd.getOrDefault(p.getUniqueId(), 0L) > now) return;
+        creeperIcd.put(p.getUniqueId(), now + 1500);
+        Location at = victim.getLocation().add(0, 1, 0);
+        Fx.puff(at, Particle.EXPLOSION, 1, 0.1);
+        Fx.sound(at, "entity.generic.explode", 0.6f, 1.4f);
+        for (LivingEntity t : Fx.near(at, 2.0, p)) {
+            if (t.equals(victim)) continue;
+            Fx.hurt(t, 3, p);
+        }
+    }
+
+    // ------------------------------------------------------------------ ticking
+
+    private void removeScale(Player p) {
+        AttributeInstance a = p.getAttribute(Attribute.SCALE);
+        if (a == null) return;
+        for (AttributeModifier m : new ArrayList<>(a.getModifiers())) {
+            if (m.getKey().equals(scaleKey)) a.removeModifier(m);
+        }
+    }
+
+    public void endSlime(Player p) {
+        slimeUntil.remove(p.getUniqueId());
+        removeScale(p);
+    }
+
+    /** Every 10 ticks: slime form, traits, black flames. */
+    public void tick() {
+        long now = System.currentTimeMillis();
+
+        Iterator<Map.Entry<UUID, Long>> it = slimeUntil.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<UUID, Long> en = it.next();
+            Player p = Bukkit.getPlayer(en.getKey());
+            if (p == null) {
+                it.remove();
+                continue;
+            }
+            if (now >= en.getValue()) {
+                it.remove();
+                removeScale(p);
+                pl.mana.flash(p, "Slime Form ended");
+            } else {
+                p.setFallDistance(0);
+                Fx.puff(p.getLocation().add(0, 0.3, 0), Particle.HAPPY_VILLAGER, 2, 0.3);
+            }
+        }
+
+        traits.values().removeIf(t -> now >= t.until());
+
+        List<Spread> spread = new ArrayList<>();
+        Iterator<Map.Entry<UUID, Flame>> fi = flames.entrySet().iterator();
+        while (fi.hasNext()) {
+            Map.Entry<UUID, Flame> en = fi.next();
+            Flame f = en.getValue();
+            Entity ent = Bukkit.getEntity(en.getKey());
+            if (!(ent instanceof LivingEntity le) || !le.isValid() || now >= f.until) {
+                fi.remove();
+                continue;
+            }
+            Location c = le.getLocation().add(0, le.getHeight() / 2, 0);
+            Fx.puff(c, Particle.SOUL_FIRE_FLAME, 6, 0.3);
+            Fx.dust(c, 10, 10, 10, 1.6f, 6, 0.35);
+            if (now >= f.nextDmg) {
+                f.nextDmg = now + 1000;
+                Fx.hurt(le, 4, f.src); // generic damage: ignores fire resistance
+                int added = 0;
+                for (LivingEntity o : Fx.near(le.getLocation(), 3, f.src)) {
+                    if (o.equals(le) || flames.containsKey(o.getUniqueId())) continue;
+                    spread.add(new Spread(o, f.src));
+                    if (++added >= 2) break;
+                }
+            }
+        }
+        for (Spread s : spread) ignite(s.e(), s.src());
+    }
+
+    /** Every 2 ticks: spider trait lets you climb walls by sneaking against them. */
+    public void tickFast() {
+        if (traits.isEmpty()) return;
+        for (Map.Entry<UUID, Trait> en : traits.entrySet()) {
+            if (!"SPIDER".equals(en.getValue().type())) continue;
+            Player p = Bukkit.getPlayer(en.getKey());
+            if (p == null || !p.isSneaking()) continue;
+            Vector d = p.getLocation().getDirection().setY(0);
+            if (d.lengthSquared() < 0.01) continue;
+            d.normalize();
+            Block ahead = p.getLocation().add(d.multiply(0.6)).add(0, 0.5, 0).getBlock();
+            if (!ahead.isPassable()) {
+                Vector v = p.getVelocity();
+                p.setVelocity(new Vector(v.getX(), 0.22, v.getZ()));
+                p.setFallDistance(0);
+            }
+        }
+    }
+
+    public void clearAll() {
+        for (UUID id : new ArrayList<>(slimeUntil.keySet())) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null) removeScale(p);
+        }
+        slimeUntil.clear();
+        flames.clear();
+    }
+}
