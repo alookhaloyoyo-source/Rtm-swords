@@ -71,13 +71,39 @@ public final class Shifter {
 
     public static Form formOf(ItemStack s) {
         if (s == null || !s.hasItemMeta()) return Form.SWORD;
-        String v = s.getItemMeta().getPersistentDataContainer().get(Items.key("form"), PersistentDataType.STRING);
+        return formOf(s.getItemMeta());
+    }
+
+    public static Form formOf(ItemMeta m) {
+        String v = m.getPersistentDataContainer().get(Items.key("form"), PersistentDataType.STRING);
         if (v == null) return Form.SWORD;
         try {
             return Form.valueOf(v);
         } catch (IllegalArgumentException e) {
             return Form.SWORD;
         }
+    }
+
+    /** Resource pack model name for a form. */
+    public static String modelFor(Form f, ItemMeta m) {
+        return switch (f) {
+            case SWORD -> "shapeshifter_sword";
+            case SPEAR -> "shapeshifter_spear";
+            case MACE -> "shapeshifter_mace";
+            case SOUL_BOW -> "shapeshifter_bow";
+            case BOOMERANG_AXE -> "boomerang_axe";
+            case GRAVITY_HAMMER -> "gravity_hammer";
+            case CANNON_GAUNTLET -> "cannon_gauntlet";
+            case SHADOW_DAGGERS -> "shadow_daggers";
+            case ELEMENTAL_KATANA -> "elemental_katana_" + Items.elementOf(m).name().toLowerCase();
+            case CHAIN_SCYTHE -> "chain_scythe";
+            case COMBO_WHIP -> "combo_whip";
+            case VAMPIRE_BLADE -> "vampire_blade";
+            case PICKAXE -> "shapeshifter_pickaxe";
+            case AXE -> "shapeshifter_axe";
+            case SHOVEL -> "shapeshifter_shovel";
+            case HOE -> "shapeshifter_hoe";
+        };
     }
 
     /** Rewrites name, stats, mining behaviour and lore on a meta for the given form. */
@@ -98,6 +124,7 @@ public final class Shifter {
             default -> { }
         }
         m.setTool(t);
+        Items.refreshModel(m, Items.Id.SHAPESHIFTER);
 
         List<Component> lore = new ArrayList<>();
         lore.add(Items.loreLine("Form: " + f.label + (f.timed() ? " (timed " + f.seconds + "s)" : "")));
