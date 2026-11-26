@@ -180,6 +180,7 @@ public final class Mana {
                 d.cur = Math.min(d.max, d.cur + rate * 0.5);
             }
             hud(p, d, now);
+            Vfx.heldAura(p, p.getInventory().getItemInMainHand());
         }
     }
 

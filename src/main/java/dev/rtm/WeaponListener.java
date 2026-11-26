@@ -21,12 +21,14 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -108,6 +110,10 @@ public final class WeaponListener implements Listener {
             pl.mana.flash(p, "Your mana is already at the maximum (" + Mana.CAP + ")");
             return;
         }
+        ItemStack shown = item.clone();
+        shown.setAmount(1);
+        Anim.rise(p, shown);
+        Vfx.helix(p, 0.8, 2.2, 24, 70, 130, 255);
         if (p.getGameMode() != GameMode.CREATIVE) {
             item.setAmount(item.getAmount() - 1);
             p.getInventory().setItemInMainHand(item);
@@ -292,7 +298,16 @@ public final class WeaponListener implements Listener {
     @EventHandler
     public void onKill(EntityDeathEvent e) {
         Player killer = e.getEntity().getKiller();
-        if (killer != null) pl.abilities.onKill(killer);
+        if (killer != null) pl.abilities.onKill(killer, e.getEntity().getLocation());
+    }
+
+    /** Ghost Volley arrows burst on impact. */
+    @EventHandler
+    public void onProjectileHit(ProjectileHitEvent e) {
+        if (!(e.getEntity() instanceof AbstractArrow a)) return;
+        if (!a.getPersistentDataContainer().has(Items.key("ghost"), PersistentDataType.BYTE)) return;
+        if (!(a.getShooter() instanceof Player p)) return;
+        pl.abilities.ghostBurst(a.getLocation(), p, e.getHitEntity());
     }
 
     /** The whip is a Lead: stop it from leashing animals. */

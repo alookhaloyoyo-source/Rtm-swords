@@ -3,7 +3,6 @@ package dev.rtm;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
-import org.bukkit.Particle;
 import org.bukkit.Tag;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -140,7 +139,8 @@ public final class Shifter {
         item.setItemMeta(m);
         p.getInventory().setItemInMainHand(item);
         Fx.sound(p.getLocation(), "entity.enderman.teleport", 0.5f, 1.6f);
-        Fx.puff(p.getLocation().add(0, 1, 0), Particle.PORTAL, 25, 0.4);
+        Vfx.formChange(p);
+        Anim.orbit(p, item, 10, 0.9, 1.0);
         String time = f.timed() ? " (" + (int) Math.ceil(remaining(p, f)) + "s)" : "";
         pl.mana.flash(p, "Form: " + f.label + time);
     }

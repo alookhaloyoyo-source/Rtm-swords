@@ -65,23 +65,23 @@ public final class Items {
         CHAIN_SCYTHE("Chain Scythe", NamedTextColor.GRAY, Material.NETHERITE_HOE, Kind.SCYTHE,
                 "Right-click: Hook Pull", "F: Sticky Steel Thread (20 mana)"),
         SOUL_BOW("Soul Bow", NamedTextColor.AQUA, Material.BOW, Kind.BOW,
-                "Kills fill the soul meter (10 max)", "Full meter: Ghost Volley", "F: Magic Sense (10 mana)"),
+                "Kills fill the soul meter (10 max)", "Full meter: Ghost Volley (7 homing arrows)", "F: Magic Sense (10 mana)"),
         ELEMENTAL_KATANA("Elemental Katana (Fire)", NamedTextColor.RED, Material.NETHERITE_SWORD, Kind.KATANA,
                 "Sneak + right-click: change element", "Earth mode: right-click grabs a target", "F: Water Blade (15 mana)"),
         BOOMERANG_AXE("Boomerang Axe", NamedTextColor.GOLD, Material.DIAMOND_AXE, Kind.AXE,
                 "Right-click: throw (Efficiency = range)", "F: Black Flame (60 mana)"),
         SHADOW_DAGGERS("Shadow Daggers", NamedTextColor.DARK_GRAY, Material.IRON_SWORD, Kind.DAGGERS,
-                "Bonus damage from behind", "Right-click: Shadow Dash", "F: Great Sage (toggle)"),
+                "Bonus damage from behind", "Right-click: Shadow Dash (10 blocks, slashes enemies)", "Next hit after a dash is a guaranteed backstab", "F: Great Sage (toggle)"),
         CANNON_GAUNTLET("Cannon Gauntlet", NamedTextColor.DARK_RED, Material.NETHERITE_SCRAP, Kind.GAUNTLET,
                 "Right-click: Blast Punch (1 gunpowder)", "F: Mana Cannon (45 mana)"),
         VAMPIRE_BLADE("Vampire Blade", NamedTextColor.RED, Material.DIAMOND_SWORD, Kind.VAMPIRE,
-                "Lifesteal, stronger at night", "Right-click: Blood Surge (night)", "F: Predator (20 mana)"),
+                "Lifesteal, stronger at night", "Hits cause bleeding (3 stacks)", "Right-click: Blood Surge (night)", "F: Predator (20 mana)"),
         COMBO_WHIP("Combo Whip", NamedTextColor.YELLOW, Material.LEAD, Kind.WHIP,
                 "Reach 5, consecutive hits build a combo", "F: Black Lightning (40 mana)"),
         SHAPESHIFTER("Shapeshifter", NamedTextColor.LIGHT_PURPLE, Material.NETHERITE_SWORD, Kind.SWORD,
                 "Sneak + scroll: change form"),
         MANA_WAND("Mana Wand", NamedTextColor.BLUE, Material.GOLDEN_SHOVEL, Kind.WAND,
-                "Casts spells without a sword", "Right-click: cast  |  Sneak + right-click: next spell",
+                "Sword-free spells: Blink, Mend, Mana Shield, Arcane Bolt", "Right-click: cast  |  Sneak + right-click: next spell",
                 "Sneak + F: previous spell"),
 
         // ---- materials ----
@@ -267,9 +267,10 @@ public final class Items {
         return s.getItemMeta().getPersistentDataContainer().getOrDefault(key("wand"), PersistentDataType.INTEGER, 0);
     }
 
+
     public static Spells.Spell wandSpell(ItemStack s) {
-        Spells.Spell[] all = Spells.Spell.values();
-        return all[Math.floorMod(wandIndex(s), all.length)];
+        java.util.List<Spells.Spell> w = Spells.WAND;
+        return w.get(Math.floorMod(wandIndex(s), w.size()));
     }
 
     public static void setWandIndex(ItemStack s, int i) {

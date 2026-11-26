@@ -20,7 +20,7 @@ import java.util.Locale;
  */
 public final class RtmCommands {
     private static final List<String> TOPICS = List.of("controls", "weapons", "spells", "mana", "items", "recipes", "ritual", "commands");
-    private static final List<String> SUBS = List.of("help", "mana", "cast", "give", "list", "blockdamage", "setmana", "resetcd");
+    private static final List<String> SUBS = List.of("help", "mana", "cast", "give", "list", "blockdamage", "setmana", "resetcd", "pack", "debug");
 
     private final RtmSwords pl;
 
@@ -78,7 +78,7 @@ public final class RtmCommands {
                 return args.length <= 1 ? filter(TOPICS, last) : List.of();
             case "cast": {
                 List<String> names = new ArrayList<>();
-                for (Spells.Spell s : Spells.Spell.values()) names.add(s.name().toLowerCase(Locale.ROOT));
+                for (Spells.Spell s : Spells.WAND) names.add(s.name().toLowerCase(Locale.ROOT));
                 return args.length <= 1 ? filter(names, last) : List.of();
             }
             case "give": {
@@ -126,6 +126,8 @@ public final class RtmCommands {
             case "blockdamage" -> blockDamage(s, args);
             case "setmana" -> setMana(s, args);
             case "resetcd" -> resetCd(s, args);
+            case "pack" -> pack(s);
+            case "debug" -> debug(s);
             default -> {
                 msg(s, "Unknown subcommand '" + sub + "'. Try /rtm:help", NamedTextColor.RED);
             }
@@ -162,15 +164,15 @@ public final class RtmCommands {
                 head(s, "Weapons (damage in points, 2 = 1 heart)");
                 line(s, "Gravity Hammer 9 dmg: Slam (8s), Gravity Pin (15s). Spell: Gravity Collapse");
                 line(s, "Chain Scythe 6 dmg, speed 1.9: Hook Pull (6s). Spell: Sticky Steel Thread");
-                line(s, "Soul Bow: kills build the soul meter; 10 = Ghost Volley. Spell: Magic Sense");
+                line(s, "Soul Bow: each kill = +8% draw speed, +5% damage (max 10). At 10: Speed II + Strength II and a Ghost Volley (7 homing piercing arrows, 6 dmg, burst on impact). Spell: Magic Sense (lock-on 16 / 32 blocks)");
                 line(s, "Elemental Katana 7 dmg: Fire, Ice, Lightning, Earth (sneak + right-click to switch). Spell: Water Blade");
                 line(s, "Boomerang Axe 8 thrown / 6 melee: throw (4s). Spell: Black Flame");
-                line(s, "Shadow Daggers 4 dmg, speed 3.0: Backstab +4, Shadow Dash (10s). Spell: Great Sage");
+                line(s, "Shadow Daggers 4 dmg, speed 3.0: Backstab +4. Shadow Dash (6s): 10 blocks, slashes enemies, next hit is a guaranteed backstab. Spell: Great Sage");
                 line(s, "Cannon Gauntlet 3 dmg: Blast Punch 10 dmg (5s, 1 gunpowder). Spell: Mana Cannon");
-                line(s, "Vampire Blade 4 dmg (8 at night): lifesteal, Blood Surge (20s). Spell: Predator");
+                line(s, "Vampire Blade 4 dmg (8 at night): lifesteal, hits cause bleeding (up to 3 stacks, 1 dmg/s each, 5s), Blood Surge (20s). Spell: Predator");
                 line(s, "Combo Whip 3 dmg, reach 5: combo up to +5, finisher lash (8s). Spell: Black Lightning");
-                line(s, "Shapeshifter: every weapon and 4 tools in one item. Spell: Slime Form");
-                line(s, "Mana Wand: casts any spell without a sword");
+                line(s, "Shapeshifter: every weapon and 4 tools in one item. Spell: Slime Form (you turn into a blue slime)");
+                line(s, "Mana Wand: casts the sword-free spells only (Blink, Mend, Mana Shield, Arcane Bolt)");
             }
             case "spells" -> {
                 head(s, "Spells (mana cost, cooldown)");
@@ -180,7 +182,7 @@ public final class RtmCommands {
                             : sp.cost + " mana, " + sp.cd + "s";
                     line(s, sp.label + ": " + cost + (sp.util ? "  [no sword needed]" : ""));
                 }
-                line(s, "Weapon spells cost 25% more when cast with the Mana Wand or /rtm:cast.");
+                line(s, "Weapon spells only work with their own weapon. The Mana Wand and /rtm:cast use the [no sword needed] spells.");
             }
             case "mana" -> {
                 head(s, "Mana");
@@ -188,8 +190,8 @@ public final class RtmCommands {
                 line(s, "Regen: 1 per second, 2 per second while standing still. It pauses for 2s after casting.");
                 line(s, "Mana Potion: restores 50.");
                 line(s, "Overcast: casting without enough mana drains your health for the missing amount.");
-                line(s, "No sword? Craft a Mana Wand, or use /rtm:cast <spell>.");
-                line(s, "Sword-free spells: Blink (teleport), Mend (heal 6 hearts), Mana Shield (absorption).");
+                line(s, "No sword? Craft a Mana Wand, or use /rtm:cast <spell> for the sword-free spells.");
+                line(s, "Sword-free spells: Blink (teleport), Mend (heal 6 hearts), Mana Shield (absorption), Arcane Bolt (ranged 7 dmg).");
             }
             case "items" -> {
                 head(s, "Where materials come from");
@@ -218,6 +220,8 @@ public final class RtmCommands {
                 line(s, "/rtm:cast <spell>   cast a spell without a sword");
                 line(s, "/rtm:blockdamage <on|off>   let Blast Punch break weak blocks");
                 line(s, "/rtm:list   list item ids");
+                line(s, "/rtm:pack   re-send the resource pack (textures)");
+                line(s, "/rtm:debug   show the held item's texture tag");
                 line(s, "/rtm:give <item> [amount] [player]   (admin)");
                 line(s, "/rtm:setmana <max mana> [player]   (admin)");
                 line(s, "/rtm:resetcd [player]   (admin)");
@@ -256,7 +260,7 @@ public final class RtmCommands {
         if (p == null) return;
         if (args.length == 0) {
             StringBuilder sb = new StringBuilder("Usage: /rtm:cast <spell>. Spells: ");
-            for (Spells.Spell sp : Spells.Spell.values()) sb.append(sp.name().toLowerCase(Locale.ROOT)).append(' ');
+            for (Spells.Spell sp : Spells.WAND) sb.append(sp.name().toLowerCase(Locale.ROOT)).append(' ');
             msg(p, sb.toString().trim(), NamedTextColor.YELLOW);
             return;
         }
@@ -281,6 +285,31 @@ public final class RtmCommands {
         StringBuilder sb = new StringBuilder();
         for (Items.Id id : Items.Id.values()) sb.append(id.name().toLowerCase(Locale.ROOT)).append(", ");
         line(s, sb.substring(0, sb.length() - 2));
+    }
+
+    private void pack(CommandSender s) {
+        Player p = player(s);
+        if (p == null) return;
+        if (pl.sendPack(p)) msg(p, "Sending the RTM resource pack...", NamedTextColor.GREEN);
+        else msg(p, "No resource pack URL is set. An admin must set resource-pack.url in plugins/RTM_Swords_Mod/config.yml", NamedTextColor.YELLOW);
+    }
+
+    private void debug(CommandSender s) {
+        Player p = player(s);
+        if (p == null) return;
+        ItemStack it = p.getInventory().getItemInMainHand();
+        Items.Id id = Items.idOf(it);
+        if (id == null) {
+            msg(p, "Hold an RTM item in your main hand.", NamedTextColor.YELLOW);
+            return;
+        }
+        String model = "none";
+        if (it.getItemMeta().hasCustomModelDataComponent()) {
+            List<String> strings = it.getItemMeta().getCustomModelDataComponent().getStrings();
+            if (!strings.isEmpty()) model = strings.get(0);
+        }
+        msg(p, "Item: " + id.name().toLowerCase(Locale.ROOT) + "   texture tag: " + model
+                + "   (the resource pack must define this tag)", NamedTextColor.AQUA);
     }
 
     // ------------------------------------------------------------------ admin

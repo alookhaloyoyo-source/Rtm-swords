@@ -88,13 +88,22 @@ public final class Roots {
                 w.spawnParticle(Particle.BLOCK, base.clone().add(0, 0.1, 0), 50, 1.0, 0.05, 1.0, 0.1, bd);
                 Fx.sound(base, "block.anvil.land", 1f, 0.5f);
                 Fx.sound(base, "entity.warden.sonic_boom", 0.4f, 0.5f);
+                Vfx.shockwave(base, 0.5, 2.5, 8, 45, 5, 80);
             }
             case EARTH -> {
                 spawnHands(r);
                 Fx.sound(base, "block.stone.break", 1f, 0.6f);
+                Vfx.shockwave(base, 0.3, 2.2, 6, 140, 110, 70);
+                Vfx.debris(base, 1.5, 30);
             }
-            case WEB -> Fx.sound(base, "block.cobweb.place", 1f, 1f);
-            case STUN -> Fx.sound(base, "entity.lightning_bolt.impact", 0.5f, 1.6f);
+            case WEB -> {
+                Fx.sound(base, "block.cobweb.place", 1f, 1f);
+                Fx.puff(base.clone().add(0, 1, 0), Particle.CLOUD, 12, 0.4);
+            }
+            case STUN -> {
+                Fx.sound(base, "entity.lightning_bolt.impact", 0.5f, 1.6f);
+                Vfx.bolt(base.clone().add(0, 4, 0), base.clone().add(0, 1, 0), 255, 255, 120);
+            }
         }
     }
 
@@ -181,14 +190,16 @@ public final class Roots {
                     double rad = 0.9 + 0.25 * ring;
                     for (int i = 0; i < 6; i++) {
                         double a = t * (ring == 0 ? 1 : -1) + i * Math.PI / 3;
-                        Fx.dust(base.clone().add(Math.cos(a) * rad, y, Math.sin(a) * rad), 130, 40, 220, 1.3f, 1, 0);
+                        Fx.dust(base.clone().add(Math.cos(a) * rad, y, Math.sin(a) * rad), 35, 0, 60, 1.6f, 1, 0);
                     }
                 }
                 Block under = base.clone().subtract(0, 0.3, 0).getBlock();
                 if (!under.getType().isAir()) {
                     w.spawnParticle(Particle.BLOCK, base.clone().add(0, 0.4, 0), 2, 0.6, 0.3, 0.6, 0.0, under.getBlockData());
                 }
-                if (rnd.nextInt(6) == 0) Fx.puff(base.clone().add(0, 0.2, 0), Particle.SMOKE, 3, 0.5);
+                if (rnd.nextInt(3) == 0) Fx.puff(base.clone().add(0, 0.2, 0), Particle.SQUID_INK, 2, 0.5);
+                Vfx.sphere(base.clone().add(0, e.getHeight() / 2, 0), Math.max(0.7, e.getHeight() * 0.65), 12, 22, 0, 38);
+                Vfx.gravityDust(base.clone().add(0, e.getHeight() + 0.5, 0), 2, 0.35);
             }
             case WEB -> {
                 for (int i = 0; i < 3; i++) {

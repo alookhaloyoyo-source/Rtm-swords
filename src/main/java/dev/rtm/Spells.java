@@ -49,7 +49,8 @@ public final class Spells {
         // sword-free utility spells
         BLINK("Blink", 25, 8, true),
         MEND("Mend", 35, 15, true),
-        MANA_SHIELD("Mana Shield", 30, 20, true);
+        MANA_SHIELD("Mana Shield", 30, 20, true),
+        ARCANE_BOLT("Arcane Bolt", 15, 2, true);
 
         public final String label;
         public final int cost;
@@ -71,9 +72,13 @@ public final class Spells {
         }
     }
 
-    /** Casting a weapon spell without its weapon (wand or command) costs 25% more mana. */
+    /** Spells the Mana Wand and /rtm:cast can use. Weapon spells only work with their own weapon. */
+    public static final java.util.List<Spell> WAND = java.util.List.of(Spell.BLINK, Spell.MEND, Spell.MANA_SHIELD, Spell.ARCANE_BOLT);
+
+    /** Kept for the HUD: sword-free spells always cost their listed mana. */
+
     public static double surcharge(Spell s) {
-        return s.util ? 1.0 : 1.25;
+        return 1.0;
     }
 
     private record Trait(String type, long until) { }
@@ -137,25 +142,27 @@ public final class Spells {
 
     /** Mana Wand: right-click casts the selected spell, sneak + right-click selects the next one. */
     public void wandCast(Player p, ItemStack wand, boolean selectNext) {
-        int n = Spell.values().length;
+        int n = WAND.size();
         if (selectNext) {
             int i = Math.floorMod(Items.wandIndex(wand) + 1, n);
             Items.setWandIndex(wand, i);
             p.getInventory().setItemInMainHand(wand);
-            pl.mana.flash(p, "Wand spell: " + Spell.values()[i].label);
+            pl.mana.flash(p, "Wand spell: " + WAND.get(i).label);
             Fx.sound(p.getLocation(), "block.amethyst_block.chime", 1f, 1.5f);
+            Anim.orbit(p, wand, 6, 0.6, 0.8);
             return;
         }
         cast(p, Items.wandSpell(wand), wand, Items.Kind.WAND, true);
     }
 
     public void wandPrevious(Player p, ItemStack wand) {
-        int n = Spell.values().length;
+        int n = WAND.size();
         int i = Math.floorMod(Items.wandIndex(wand) - 1, n);
         Items.setWandIndex(wand, i);
         p.getInventory().setItemInMainHand(wand);
-        pl.mana.flash(p, "Wand spell: " + Spell.values()[i].label);
+        pl.mana.flash(p, "Wand spell: " + WAND.get(i).label);
         Fx.sound(p.getLocation(), "block.amethyst_block.chime", 1f, 1.2f);
+        Anim.orbit(p, wand, 6, 0.6, 0.8);
     }
 
     /**
@@ -165,6 +172,11 @@ public final class Spells {
     public boolean cast(Player p, Spell s, ItemStack held, Items.Kind k, boolean free) {
         Mana mana = pl.mana;
         Cooldowns cd = pl.cooldowns;
+
+        if (free && !s.util) {
+            mana.flash(p, s.label + " can only be cast with its own weapon");
+            return false;
+        }
 
         if (s == Spell.GREAT_SAGE) {
             boolean on = !mana.sage(p);
@@ -176,6 +188,7 @@ public final class Spells {
             mana.flash(p, "Great Sage " + (on ? "ON  (2 mana/s)" : "OFF"));
             Fx.sound(p.getLocation(), "block.beacon.activate", 0.7f, on ? 1.6f : 0.8f);
             Fx.puff(p.getEyeLocation(), Particle.ENCHANT, 25, 0.5);
+            Vfx.castCircle(p.getLocation(), 1.6, 16, 255, 220, 90);
             return true;
         }
 
@@ -206,6 +219,7 @@ public final class Spells {
             case BLINK -> blink(p);
             case MEND -> mend(p);
             case MANA_SHIELD -> manaShield(p);
+            case ARCANE_BOLT -> arcaneBolt(p);
             default -> false;
         };
 
@@ -216,6 +230,9 @@ public final class Spells {
             p.setHealth(Math.max(1.0, Math.min(hpBefore, cap)));
             return false;
         }
+        if (held != null && !held.getType().isAir()) Anim.orbit(p, held, 10, 1.0, 0.9);
+        int[] col = Vfx.spellRgb(s);
+        Vfx.castCircle(p.getLocation(), 1.6, 16, col[0], col[1], col[2]);
         cd.start(p, key, s.cd);
         return true;
     }
@@ -243,6 +260,8 @@ public final class Spells {
         Fx.hurt(t, 10000, p);
         pl.mana.add(p, 15);
         Fx.line(tl, p.getEyeLocation(), 60, 255, 160);
+        Vfx.helix(p, 0.9, 2.0, 20, 60, 255, 160);
+        Fx.puff(tl, Particle.SOUL, 20, 0.5);
         Fx.sound(p.getLocation(), "entity.generic.eat", 1f, 0.6f);
 
         if (type != null) {
@@ -266,6 +285,7 @@ public final class Spells {
             pt.add(dir.clone().multiply(0.5));
             if (!pt.getBlock().isPassable()) break;
             Fx.dust(pt, 60, 140, 255, 1.4f, 2, 0.1);
+            if (i % 3 == 0) Fx.puff(pt, Particle.SPLASH, 3, 0.15);
             if (hit.size() >= 3) continue;
             for (LivingEntity t : Fx.near(pt, 1.0, p)) {
                 if (hit.size() >= 3) break;
@@ -276,6 +296,9 @@ public final class Spells {
             }
         }
         Fx.sound(eye, "entity.player.attack.sweep", 1f, 1.4f);
+        Vfx.slashArc(p, 3.5, 60, 140, 255);
+        Vfx.slashArc(p, 2.5, 150, 210, 255);
+        Fx.puff(eye.clone().add(dir.clone().multiply(2)), Particle.SPLASH, 30, 0.6);
         return true;
     }
 
@@ -294,6 +317,8 @@ public final class Spells {
             if (dest.getBlock().isPassable() && dest.clone().add(0, 1, 0).getBlock().isPassable()) t.teleport(dest);
         }
         pl.roots.apply(t, 3.0, Roots.Style.WEB, 0, p);
+        Fx.puff(t.getLocation().add(0, 1, 0), Particle.CLOUD, 25, 0.5);
+        Vfx.shockwave(t.getLocation(), 0.3, 2, 6, 240, 240, 240);
         if (scythe) scytheBonus.put(p.getUniqueId(), System.currentTimeMillis() + 8000);
         return true;
     }
@@ -313,6 +338,9 @@ public final class Spells {
         }
         double radius = pl.abilities.comboFull(p) ? 5 : 3;
         w.strikeLightningEffect(at);
+        for (int i = 0; i < 3; i++) Vfx.bolt(at.clone().add((i - 1) * 1.5, 18, (i % 2) * 1.2), at, 190, 120, 255);
+        Vfx.shockwave(at, 0.5, radius, 8, 60, 0, 90);
+        Fx.puff(at.clone().add(0, 0.5, 0), Particle.ELECTRIC_SPARK, 40, radius / 2);
         Fx.dust(at.clone().add(0, 0.5, 0), 20, 20, 20, 2.0f, 40, radius / 2);
         Fx.ring(at.clone().add(0, 0.2, 0), radius, 24, 40, 0, 60);
         for (LivingEntity t : Fx.near(at, radius, p)) {
@@ -332,7 +360,9 @@ public final class Spells {
         senseUntil.put(p.getUniqueId(), System.currentTimeMillis() + 10000);
         pl.mana.flash(p, "Magic Sense: " + n + " creatures revealed");
         Fx.sound(p.getLocation(), "block.beacon.ambient", 1f, 1.8f);
-        Fx.ring(p.getLocation().add(0, 0.2, 0), 6, 30, 120, 255, 255);
+        Vfx.shockwave(p.getLocation(), 1, 30, 24, 120, 255, 255);
+        Vfx.shockwave(p.getLocation(), 0.5, 15, 14, 200, 255, 255);
+        Fx.puff(p.getEyeLocation(), Particle.ENCHANT, 40, 0.8);
         return true;
     }
 
@@ -344,8 +374,12 @@ public final class Spells {
             sc.addTransientModifier(new AttributeModifier(scaleKey, -0.5, AttributeModifier.Operation.ADD_SCALAR));
         }
         Fx.sound(p.getLocation(), "entity.slime.squish", 1f, 1f);
+        p.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 15 * 20 + 10, 0, false, false));
+        pl.slimeBody.start(p);
         Fx.puff(p.getLocation().add(0, 0.5, 0), Particle.HAPPY_VILLAGER, 25, 0.5);
-        pl.mana.flash(p, "Slime Form: half damage, no fall damage, tiny (15s)");
+        Vfx.shockwave(p.getLocation(), 0.3, 3, 8, 70, 160, 255);
+        Vfx.helix(p, 0.7, 1.2, 20, 110, 190, 255);
+        pl.mana.flash(p, "You are a slime! Half damage, no fall damage, tiny (15s)");
         return true;
     }
 
@@ -355,6 +389,7 @@ public final class Spells {
             pl.mana.flash(p, "Your axe is wreathed in black flame - throw it!");
             Fx.sound(p.getLocation(), "entity.blaze.shoot", 1f, 0.5f);
             Fx.puff(p.getEyeLocation(), Particle.SOUL_FIRE_FLAME, 20, 0.4);
+            Vfx.helix(p, 0.9, 2.2, 30, 15, 15, 20);
             return true;
         }
         LivingEntity t = Fx.target(p, 20);
@@ -365,6 +400,8 @@ public final class Spells {
         ignite(t, p);
         Fx.line(p.getEyeLocation().subtract(0, 0.3, 0), t.getEyeLocation(), 20, 20, 20);
         Fx.sound(t.getLocation(), "entity.blaze.shoot", 1f, 0.5f);
+        Vfx.column(t.getLocation(), 2.5, 10, 10, 15);
+        Fx.puff(t.getLocation().add(0, 1, 0), Particle.SOUL_FIRE_FLAME, 30, 0.5);
         return true;
     }
 
@@ -379,6 +416,7 @@ public final class Spells {
         pl.mana.set(p, 0);
         p.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, 100, 0, false, true));
         Fx.sound(center, "entity.warden.sonic_charge", 1.5f, 0.6f);
+        Vfx.meteors(center, 7, 12);
 
         new BukkitRunnable() {
             int t = 0;
@@ -387,7 +425,9 @@ public final class Spells {
             public void run() {
                 t++;
                 double rad = Math.max(0.5, 10.0 - t * 0.8);
-                Fx.ring(center, rad, 20, 120, 30, 200);
+                Vfx.sphere(center, rad, 40, 25, 0, 45);
+                Vfx.sphere(center, rad * 0.7, 24, 70, 15, 120);
+                Fx.dust(center, 10, 0, 20, 2.5f, 8, 0.3);
                 for (LivingEntity e : targets) {
                     if (!e.isValid() || e.getWorld() != center.getWorld()) continue;
                     Vector v = center.toVector().subtract(e.getLocation().toVector());
@@ -397,6 +437,8 @@ public final class Spells {
                 if (t >= 12) {
                     cancel();
                     Fx.puff(center, Particle.EXPLOSION, 3, 1.0);
+                    center.getWorld().spawnParticle(Particle.EXPLOSION_EMITTER, center, 2, 0.5, 0.5, 0.5, 0);
+                    Vfx.shockwave(center, 1, 10, 10, 60, 10, 100);
                     Fx.sound(center, "entity.generic.explode", 1.5f, 0.6f);
                     for (LivingEntity e : targets) {
                         if (!e.isValid() || e.getWorld() != center.getWorld()) continue;
@@ -414,6 +456,7 @@ public final class Spells {
         Location start = p.getEyeLocation();
         Vector dir = start.getDirection().normalize();
         Fx.sound(start, "entity.blaze.shoot", 1f, 0.6f);
+        Fx.puff(start.clone().add(dir), Particle.END_ROD, 15, 0.3);
         new BukkitRunnable() {
             final Location at = start.clone().add(dir.clone().multiply(1.0));
             int steps = 0;
@@ -428,6 +471,7 @@ public final class Spells {
                         return;
                     }
                     Fx.dust(at, 90, 170, 255, 2.0f, 3, 0.1);
+                    Fx.puff(at, Particle.END_ROD, 1, 0.05);
                 }
             }
 
@@ -459,6 +503,7 @@ public final class Spells {
             pl.mana.flash(p, "Blink: no room to land");
             return false;
         }
+        Fx.line(p.getLocation().add(0, 1, 0), dest.clone().add(0, 1, 0), 170, 90, 255);
         Fx.puff(p.getLocation().add(0, 1, 0), Particle.PORTAL, 40, 0.5);
         dest.setYaw(p.getLocation().getYaw());
         dest.setPitch(p.getLocation().getPitch());
@@ -466,6 +511,45 @@ public final class Spells {
         p.setFallDistance(0);
         Fx.puff(dest.clone().add(0, 1, 0), Particle.REVERSE_PORTAL, 40, 0.5);
         Fx.sound(dest, "entity.enderman.teleport", 1f, 1.2f);
+        return true;
+    }
+
+    private boolean arcaneBolt(Player p) {
+        Location start = p.getEyeLocation();
+        Vector dir = start.getDirection().normalize();
+        Fx.sound(start, "entity.evoker.cast_spell", 1f, 1.6f);
+        Fx.puff(start.clone().add(dir), Particle.END_ROD, 12, 0.25);
+        new BukkitRunnable() {
+            final Location at = start.clone().add(dir.clone().multiply(0.8));
+            int steps = 0;
+
+            @Override
+            public void run() {
+                for (int i = 0; i < 3; i++) {
+                    at.add(dir.clone().multiply(0.5));
+                    Fx.dust(at, 120, 170, 255, 1.6f, 2, 0.05);
+                    Fx.puff(at, Particle.END_ROD, 1, 0.02);
+                    List<LivingEntity> hit = Fx.near(at, 0.9, p);
+                    if (!hit.isEmpty()) {
+                        Fx.hurt(hit.get(0), 7, p);
+                        impact();
+                        return;
+                    }
+                    if (!at.getBlock().isPassable() || ++steps >= 50) {
+                        impact();
+                        return;
+                    }
+                }
+            }
+
+            private void impact() {
+                cancel();
+                Fx.puff(at, Particle.END_ROD, 25, 0.5);
+                Fx.puff(at, Particle.CRIT, 15, 0.4);
+                Vfx.shockwave(at, 0.2, 1.6, 4, 120, 170, 255);
+                Fx.sound(at, "entity.generic.explode", 0.5f, 1.8f);
+            }
+        }.runTaskTimer(pl, 0L, 1L);
         return true;
     }
 
@@ -478,6 +562,8 @@ public final class Spells {
         }
         p.setHealth(Math.min(max, p.getHealth() + 12));
         Fx.puff(p.getLocation().add(0, 1, 0), Particle.HAPPY_VILLAGER, 30, 0.5);
+        Vfx.helix(p, 0.8, 2.2, 30, 90, 255, 120);
+        Fx.puff(p.getEyeLocation(), Particle.HEART, 8, 0.6);
         Fx.sound(p.getLocation(), "entity.player.levelup", 0.8f, 1.4f);
         return true;
     }
@@ -485,7 +571,8 @@ public final class Spells {
     private boolean manaShield(Player p) {
         p.addPotionEffect(new PotionEffect(PotionEffectType.ABSORPTION, 200, 2, false, true));
         p.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 200, 0, false, false));
-        Fx.ring(p.getLocation().add(0, 1, 0), 1.2, 24, 70, 130, 255);
+        Vfx.shield(p, 200, 70, 130, 255);
+        Vfx.shockwave(p.getLocation(), 0.3, 2.5, 6, 70, 130, 255);
         Fx.sound(p.getLocation(), "block.beacon.activate", 1f, 1.5f);
         pl.mana.flash(p, "Mana Shield: +6 hearts of absorption for 10s");
         return true;
@@ -567,6 +654,8 @@ public final class Spells {
     public void endSlime(Player p) {
         slimeUntil.remove(p.getUniqueId());
         removeScale(p);
+        pl.slimeBody.stop(p);
+        p.removePotionEffect(PotionEffectType.INVISIBILITY);
     }
 
     /** Every 10 ticks: slime form, traits, black flames. */
@@ -584,10 +673,12 @@ public final class Spells {
             if (now >= en.getValue()) {
                 it.remove();
                 removeScale(p);
+                pl.slimeBody.stop(p);
+                p.removePotionEffect(PotionEffectType.INVISIBILITY);
                 pl.mana.flash(p, "Slime Form ended");
             } else {
                 p.setFallDistance(0);
-                Fx.puff(p.getLocation().add(0, 0.3, 0), Particle.HAPPY_VILLAGER, 2, 0.3);
+                Fx.dust(p.getLocation().add(0, 0.3, 0), 80, 170, 255, 1.2f, 2, 0.3);
             }
         }
 
@@ -640,6 +731,7 @@ public final class Spells {
     }
 
     public void clearAll() {
+        pl.slimeBody.stopAll();
         for (UUID id : new ArrayList<>(slimeUntil.keySet())) {
             Player p = Bukkit.getPlayer(id);
             if (p != null) removeScale(p);

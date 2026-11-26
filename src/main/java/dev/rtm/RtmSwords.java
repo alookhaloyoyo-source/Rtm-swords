@@ -2,6 +2,7 @@ package dev.rtm;
 
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandMap;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitScheduler;
@@ -20,6 +21,7 @@ public final class RtmSwords extends JavaPlugin {
     public Cooldowns cooldowns;
     public Mana mana;
     public Roots roots;
+    public SlimeBody slimeBody;
     public Shifter shifter;
     public Spells spells;
     public Abilities abilities;
@@ -28,9 +30,11 @@ public final class RtmSwords extends JavaPlugin {
     @Override
     public void onEnable() {
         instance = this;
+        saveDefaultConfig();
         cooldowns = new Cooldowns();
         mana = new Mana(this);
         roots = new Roots(this);
+        slimeBody = new SlimeBody(this);
         shifter = new Shifter(this);
         spells = new Spells(this);
         abilities = new Abilities(this);
@@ -56,6 +60,8 @@ public final class RtmSwords extends JavaPlugin {
         map.register("rtm", new RtmCommands.Cmd(rc, "give", "Give an RTM item", true));
         map.register("rtm", new RtmCommands.Cmd(rc, "setmana", "Set max mana", true));
         map.register("rtm", new RtmCommands.Cmd(rc, "resetcd", "Reset cooldowns", true));
+        map.register("rtm", new RtmCommands.Cmd(rc, "pack", "Re-send the resource pack", false));
+        map.register("rtm", new RtmCommands.Cmd(rc, "debug", "Show the held item texture tag", false));
 
         BukkitScheduler s = Bukkit.getScheduler();
         s.runTaskTimer(this, mana::tick, 10L, 10L);
@@ -72,10 +78,33 @@ public final class RtmSwords extends JavaPlugin {
         getLogger().info("==============================================");
     }
 
+    /** Sends the resource pack set in config.yml. Returns false if no URL is configured. */
+
+    public boolean sendPack(Player p) {
+        String url = getConfig().getString("resource-pack.url", "");
+        if (url == null || url.isBlank()) return false;
+        url = url.trim();
+        String sha = getConfig().getString("resource-pack.sha1", "");
+        byte[] hash = null;
+        if (sha != null && sha.trim().length() == 40) {
+            try {
+                String h = sha.trim();
+                hash = new byte[20];
+                for (int i = 0; i < 20; i++) hash[i] = (byte) Integer.parseInt(h.substring(i * 2, i * 2 + 2), 16);
+            } catch (NumberFormatException e) {
+                hash = null;
+            }
+        }
+        java.util.UUID id = java.util.UUID.nameUUIDFromBytes(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        p.setResourcePack(id, url, hash, "RTM Swords Mod textures", false);
+        return true;
+    }
+
     @Override
     public void onDisable() {
         if (roots != null) roots.clearAll();
         if (mana != null) mana.saveAll();
         if (spells != null) spells.clearAll();
+        if (slimeBody != null) slimeBody.stopAll();
     }
 }

@@ -8,12 +8,17 @@ import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Witch;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.Transformation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -98,12 +103,31 @@ public final class StormRitual {
         Fx.sound(top, "block.beacon.activate", 2f, 0.6f);
         pl.mana.flash(p, "The altar hums... stand back!");
 
+        // the Storm Catalyst floats up from the rod, spinning faster as the charge builds
+        final ItemStack shown = catalyst.clone();
+        shown.setAmount(1);
+        final ItemDisplay disp = w.spawn(top.clone().add(0, 0.3, 0), ItemDisplay.class);
+        disp.setItemStack(shown);
+        disp.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+        disp.setPersistent(false);
+        disp.setTeleportDuration(1);
+        disp.setInterpolationDelay(0);
+        disp.setInterpolationDuration(1);
+        disp.setBrightness(new Display.Brightness(15, 15));
+
         new BukkitRunnable() {
             int t = 0;
 
             @Override
             public void run() {
                 t += 2;
+                if (disp.isValid()) {
+                    disp.teleport(top.clone().add(0, 0.3 + t * 0.012, 0));
+                    float sc = 0.6f + t * 0.006f;
+                    disp.setTransformation(new Transformation(new Vector3f(),
+                            new Quaternionf().rotateY((float) (t * t * 0.004 + t * 0.15)),
+                            new Vector3f(sc, sc, sc), new Quaternionf()));
+                }
                 for (int k = 0; k < 3; k++) {
                     double a = t * 0.35 + k * 2.1;
                     double h = (t % 40) / 10.0;
@@ -112,6 +136,7 @@ public final class StormRitual {
                 Fx.puff(top, Particle.ELECTRIC_SPARK, 3, 0.4);
                 if (t >= 100) {
                     cancel();
+                    disp.remove();
                     finish(w, top, rod.getLocation());
                 }
             }

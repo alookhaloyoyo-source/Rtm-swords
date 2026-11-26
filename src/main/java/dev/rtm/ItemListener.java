@@ -2,11 +2,13 @@ package dev.rtm;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -53,6 +55,10 @@ public final class ItemListener implements Listener {
             Player p = e.getPlayer();
             pl.mana.add(p, 50);
             pl.mana.flash(p, "+50 mana");
+            ItemStack shown = e.getItem().clone();
+            shown.setAmount(1);
+            Anim.rise(p, shown);
+            Vfx.helix(p, 0.8, 2.2, 24, 70, 130, 255);
             Fx.sound(p.getLocation(), "block.amethyst_block.chime", 1f, 1.4f);
         }
     }
@@ -61,8 +67,14 @@ public final class ItemListener implements Listener {
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
         p.discoverRecipes(Recipes.KEYS);
+        Bukkit.getScheduler().runTaskLater(pl, () -> pl.sendPack(p), 40L);
         p.sendMessage(Component.text("RTM Swords Mod ", NamedTextColor.AQUA)
                 .append(Component.text("by " + RtmSwords.AUTHOR + " - type /rtm:help", NamedTextColor.GRAY)));
+    }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent e) {
+        pl.spells.endSlime(e.getEntity());
     }
 
     @EventHandler
