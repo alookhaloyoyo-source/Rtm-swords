@@ -68,6 +68,10 @@ public final class ItemListener implements Listener {
         Player p = e.getPlayer();
         p.discoverRecipes(Recipes.KEYS);
         Bukkit.getScheduler().runTaskLater(pl, () -> pl.sendPack(p), 40L);
+        Bukkit.getScheduler().runTaskLater(pl, () -> {
+            int n = Items.refreshAll(p);
+            if (n > 0) p.sendMessage(Component.text("Updated the textures of " + n + " RTM item(s).", NamedTextColor.GRAY));
+        }, 20L);
         p.sendMessage(Component.text("RTM Swords Mod ", NamedTextColor.AQUA)
                 .append(Component.text("by " + RtmSwords.AUTHOR + " - type /rtm:help", NamedTextColor.GRAY)));
     }

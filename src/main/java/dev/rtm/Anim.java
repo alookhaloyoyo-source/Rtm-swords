@@ -50,6 +50,15 @@ public final class Anim {
     /** Plays one display per pose for the given number of ticks. */
 
     public static Runnable play(Player p, ItemStack item, int ticks, Pose... poses) {
+        try {
+            return playUnsafe(p, item, ticks, poses);
+        } catch (Exception ex) {
+            RtmSwords.get().getLogger().warning("Animation failed (ignored): " + ex);
+            return () -> { };
+        }
+    }
+
+    private static Runnable playUnsafe(Player p, ItemStack item, int ticks, Pose... poses) {
         if (item == null || item.getType().isAir() || poses.length == 0) return () -> { };
         final List<ItemDisplay> ds = new ArrayList<>();
         Location base = p.getLocation().clone();

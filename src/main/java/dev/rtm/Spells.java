@@ -284,8 +284,7 @@ public final class Spells {
         for (int i = 0; i < 30; i++) {
             pt.add(dir.clone().multiply(0.5));
             if (!pt.getBlock().isPassable()) break;
-            Fx.dust(pt, 60, 140, 255, 1.4f, 2, 0.1);
-            if (i % 3 == 0) Fx.puff(pt, Particle.SPLASH, 3, 0.15);
+            if (i % 6 == 0) Fx.puff(pt, Particle.SPLASH, 2, 0.1);
             if (hit.size() >= 3) continue;
             for (LivingEntity t : Fx.near(pt, 1.0, p)) {
                 if (hit.size() >= 3) break;
@@ -296,6 +295,7 @@ public final class Spells {
             }
         }
         Fx.sound(eye, "entity.player.attack.sweep", 1f, 1.4f);
+        Vfx.wave(p, 60, 140, 255, 15);
         Vfx.slashArc(p, 3.5, 60, 140, 255);
         Vfx.slashArc(p, 2.5, 150, 210, 255);
         Fx.puff(eye.clone().add(dir.clone().multiply(2)), Particle.SPLASH, 30, 0.6);
@@ -323,29 +323,40 @@ public final class Spells {
         return true;
     }
 
+
     private boolean blackLightning(Player p) {
         World w = p.getWorld();
         Location eye = p.getEyeLocation();
         RayTraceResult r = w.rayTrace(eye, eye.getDirection(), 25, FluidCollisionMode.NEVER, true, 0.6,
                 en -> en instanceof LivingEntity && !en.equals(p));
-        Location at;
+        Location hit;
         if (r != null) {
-            at = r.getHitPosition().toLocation(w);
+            hit = r.getHitPosition().toLocation(w);
         } else {
-            at = eye.clone().add(eye.getDirection().multiply(20));
-            RayTraceResult g = w.rayTraceBlocks(at, new Vector(0, -1, 0), 30, FluidCollisionMode.NEVER, true);
-            if (g != null) at = g.getHitPosition().toLocation(w);
+            hit = eye.clone().add(eye.getDirection().multiply(20));
+            RayTraceResult g = w.rayTraceBlocks(hit, new Vector(0, -1, 0), 30, FluidCollisionMode.NEVER, true);
+            if (g != null) hit = g.getHitPosition().toLocation(w);
         }
-        double radius = pl.abilities.comboFull(p) ? 5 : 3;
-        w.strikeLightningEffect(at);
-        for (int i = 0; i < 3; i++) Vfx.bolt(at.clone().add((i - 1) * 1.5, 18, (i % 2) * 1.2), at, 190, 120, 255);
-        Vfx.shockwave(at, 0.5, radius, 8, 60, 0, 90);
-        Fx.puff(at.clone().add(0, 0.5, 0), Particle.ELECTRIC_SPARK, 40, radius / 2);
-        Fx.dust(at.clone().add(0, 0.5, 0), 20, 20, 20, 2.0f, 40, radius / 2);
-        Fx.ring(at.clone().add(0, 0.2, 0), radius, 24, 40, 0, 60);
+        final Location at = hit;
+        final double radius = pl.abilities.comboFull(p) ? 5 : 3;
+
+        // the main bolt: a real black lightning bolt dropped from the sky
+        BlackBolt.strike(at, 1.0);
         for (LivingEntity t : Fx.near(at, radius, p)) {
             Fx.hurt(t, 10, p);
             pl.roots.apply(t, 2.0, Roots.Style.STUN, 0, p);
+        }
+
+        // two follow-up bolts land nearby
+        java.util.concurrent.ThreadLocalRandom rnd = java.util.concurrent.ThreadLocalRandom.current();
+        for (int i = 1; i <= 2; i++) {
+            final double ox = (rnd.nextDouble() - 0.5) * radius * 2.4;
+            final double oz = (rnd.nextDouble() - 0.5) * radius * 2.4;
+            Bukkit.getScheduler().runTaskLater(pl, () -> {
+                Location l2 = at.clone().add(ox, 0, oz);
+                BlackBolt.strike(l2, 0.8);
+                for (LivingEntity t : Fx.near(l2, 2.5, p)) Fx.hurt(t, 4, p);
+            }, 4L * i);
         }
         return true;
     }
@@ -427,6 +438,7 @@ public final class Spells {
                 double rad = Math.max(0.5, 10.0 - t * 0.8);
                 Vfx.sphere(center, rad, 40, 25, 0, 45);
                 Vfx.sphere(center, rad * 0.7, 24, 70, 15, 120);
+                Vfx.accretion(center, rad, t, targets);
                 Fx.dust(center, 10, 0, 20, 2.5f, 8, 0.3);
                 for (LivingEntity e : targets) {
                     if (!e.isValid() || e.getWorld() != center.getWorld()) continue;
@@ -472,6 +484,8 @@ public final class Spells {
                     }
                     Fx.dust(at, 90, 170, 255, 2.0f, 3, 0.1);
                     Fx.puff(at, Particle.END_ROD, 1, 0.05);
+                    double ang = steps * 0.9;
+                    Fx.dust(at.clone().add(Math.cos(ang) * 0.5, Math.sin(ang) * 0.5, 0), 140, 210, 255, 1.2f, 1, 0);
                 }
             }
 

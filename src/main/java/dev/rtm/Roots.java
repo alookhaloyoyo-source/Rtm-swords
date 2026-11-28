@@ -198,8 +198,10 @@ public final class Roots {
                     w.spawnParticle(Particle.BLOCK, base.clone().add(0, 0.4, 0), 2, 0.6, 0.3, 0.6, 0.0, under.getBlockData());
                 }
                 if (rnd.nextInt(3) == 0) Fx.puff(base.clone().add(0, 0.2, 0), Particle.SQUID_INK, 2, 0.5);
+                if (rnd.nextInt(4) == 0) Fx.puff(base.clone().add(0, 1, 0), Particle.WITCH, 2, 0.5);
                 Vfx.sphere(base.clone().add(0, e.getHeight() / 2, 0), Math.max(0.7, e.getHeight() * 0.65), 12, 22, 0, 38);
                 Vfx.gravityDust(base.clone().add(0, e.getHeight() + 0.5, 0), 2, 0.35);
+                Vfx.pressure(base, 3.0, now);
             }
             case WEB -> {
                 for (int i = 0; i < 3; i++) {

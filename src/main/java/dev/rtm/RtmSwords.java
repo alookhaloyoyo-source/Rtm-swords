@@ -62,6 +62,8 @@ public final class RtmSwords extends JavaPlugin {
         map.register("rtm", new RtmCommands.Cmd(rc, "resetcd", "Reset cooldowns", true));
         map.register("rtm", new RtmCommands.Cmd(rc, "pack", "Re-send the resource pack", false));
         map.register("rtm", new RtmCommands.Cmd(rc, "debug", "Show the held item texture tag", false));
+        map.register("rtm", new RtmCommands.Cmd(rc, "fix", "Repair RTM item textures", false));
+        map.register("rtm", new RtmCommands.Cmd(rc, "3d", "Toggle the Gravity Hammer 3D model", false));
 
         BukkitScheduler s = Bukkit.getScheduler();
         s.runTaskTimer(this, mana::tick, 10L, 10L);

@@ -77,18 +77,162 @@ public final class Vfx {
                 @Override
                 public void run() {
                     pos.subtract(0, 1.4, 0);
-                    sphere(pos, 0.6, 14, 20, 0, 35);
+                    sphere(pos, 0.9, 22, 20, 0, 35);
+                    sphere(pos, 0.5, 12, 80, 20, 130);
                     gravityDust(pos, 4, 0.3);
+                    for (int j = 1; j <= 4; j++) gravityDust(pos.clone().add(0, j * 0.8, 0), 2, 0.2);
                     Fx.puff(pos, Particle.SQUID_INK, 2, 0.2);
                     if (pos.getY() <= ground.getY() || ++t > 20) {
                         cancel();
-                        shockwave(ground, 0.2, 1.8, 4, 40, 5, 70);
-                        debris(ground, 1.2, 12);
+                        shockwave(ground, 0.2, 2.2, 5, 40, 5, 70);
+                        debris(ground, 1.5, 18);
+                        cracks(ground, 2.5);
+                        Fx.puff(ground, Particle.EXPLOSION, 1, 0.1);
                         Fx.sound(ground, "entity.generic.explode", 0.4f, 0.6f);
                     }
                 }
             }.runTaskTimer(pl(), rnd.nextInt(10), 1L);
         }
+    }
+
+    /** Impact effect for normal melee hits (weapons that already have their own hit effects are skipped). */
+    public static void melee(Player p, org.bukkit.entity.LivingEntity victim, Items.Kind k) {
+        if (k == null || !Anim.ready(p, "meleefx", 150)) return;
+        Location c = victim.getLocation().add(0, victim.getHeight() * 0.6, 0);
+        Location feet = victim.getLocation();
+        switch (k) {
+            case HAMMER -> {
+                gravityDust(c, 24, 0.5);
+                Fx.puff(c, Particle.SQUID_INK, 14, 0.4);
+                Fx.puff(c, Particle.WITCH, 12, 0.5);
+                sphere(c, 1.0, 20, 25, 0, 45);
+                shockwave(feet, 0.2, 2.4, 5, 45, 8, 75);
+                debris(feet, 1.5, 20);
+                Fx.sound(c, "block.anvil.land", 0.6f, 0.6f);
+            }
+            case SWORD -> {
+                slashArc(p, 2.3, 190, 130, 255);
+                Fx.puff(c, Particle.END_ROD, 8, 0.3);
+                Fx.puff(c, Particle.CRIT, 10, 0.4);
+            }
+            case SPEAR -> {
+                Fx.line(p.getEyeLocation().subtract(0, 0.3, 0), c, 220, 220, 255);
+                Fx.puff(c, Particle.CRIT, 15, 0.4);
+                Fx.puff(c, Particle.CLOUD, 5, 0.2);
+            }
+            case MACE -> {
+                shockwave(feet, 0.2, 2.0, 5, 210, 210, 220);
+                debris(feet, 1.5, 25);
+                Fx.puff(c, Particle.CLOUD, 10, 0.4);
+            }
+            case AXE -> {
+                slashArc(p, 2.2, 255, 170, 40);
+                Fx.puff(c, Particle.FLAME, 8, 0.3);
+                Fx.puff(c, Particle.CRIT, 10, 0.4);
+            }
+            case SCYTHE -> {
+                slashArc(p, 2.6, 200, 205, 220);
+                Fx.puff(c, Particle.SOUL_FIRE_FLAME, 10, 0.3);
+            }
+            case GAUNTLET -> {
+                Fx.puff(c, Particle.FLAME, 12, 0.3);
+                Fx.puff(c, Particle.LARGE_SMOKE, 6, 0.3);
+                shockwave(feet, 0.2, 1.6, 4, 255, 160, 50);
+            }
+            case TOOL -> Fx.puff(c, Particle.CRIT, 8, 0.3);
+            case WAND -> {
+                Fx.puff(c, Particle.ENCHANT, 15, 0.5);
+                Fx.dust(c, 90, 170, 255, 1.2f, 10, 0.3);
+            }
+            default -> { }
+        }
+    }
+
+    /** Jagged cracks spreading across the ground from a point. */
+    public static void cracks(Location c, double radius) {
+        ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        int n = 8;
+        for (int i = 0; i < n; i++) {
+            double a = 2 * Math.PI * i / n + rnd.nextDouble() * 0.4;
+            Location p = c.clone().add(0, 0.08, 0);
+            double len = radius * (0.6 + rnd.nextDouble() * 0.4);
+            for (double d = 0; d < len; d += 0.4) {
+                a += (rnd.nextDouble() - 0.5) * 0.5;
+                p.add(Math.cos(a) * 0.4, 0, Math.sin(a) * 0.4);
+                Fx.dust(p, 8, 0, 14, 1.4f, 1, 0);
+                if (rnd.nextInt(4) == 0) Fx.dust(p, 150, 60, 230, 0.8f, 1, 0);
+            }
+        }
+    }
+
+    /** Dark pillars shooting up in a ring. */
+    public static void pillars(Location c, double radius, int count, double height, int r, int g, int b) {
+        for (int i = 0; i < count; i++) {
+            double a = 2 * Math.PI * i / count;
+            Location base = c.clone().add(Math.cos(a) * radius, 0, Math.sin(a) * radius);
+            for (double y = 0; y <= height; y += 0.35) {
+                Fx.dust(base.clone().add(0, y, 0), r, g, b, 1.8f, 2, 0.12);
+            }
+            Fx.puff(base.clone().add(0, height, 0), Particle.SQUID_INK, 4, 0.2);
+        }
+    }
+
+    /** Gravity pressing down: dark streaks falling onto a spot. Call every couple of ticks. */
+    public static void pressure(Location base, double h, long now) {
+        for (int i = 0; i < 4; i++) {
+            double a = i * Math.PI / 2 + now / 900.0;
+            double y = h - (((now / 40) + i * 5) % 12) / 12.0 * h;
+            Fx.dust(base.clone().add(Math.cos(a) * 0.8, y, Math.sin(a) * 0.8), 15, 0, 28, 1.6f, 1, 0.05);
+        }
+    }
+
+    /** Black hole look: spinning flat and tilted rings, with streams of matter pulled in from each target. */
+    public static void accretion(Location c, double radius, int t, java.util.List<? extends Entity> pulled) {
+        double a0 = t * 0.35;
+        double r = Math.max(1.0, radius * 0.9);
+        double tilt = Math.toRadians(35);
+        for (int i = 0; i < 36; i++) {
+            double a = a0 + i * Math.PI * 2 / 36;
+            Fx.dust(c.clone().add(Math.cos(a) * r, 0, Math.sin(a) * r), 60, 10, 110, 1.4f, 1, 0);
+            Fx.dust(c.clone().add(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8 * Math.sin(tilt), Math.sin(a) * r * 0.8 * Math.cos(tilt)),
+                    110, 40, 190, 1.2f, 1, 0);
+        }
+        int shown = 0;
+        for (Entity e : pulled) {
+            if (!e.isValid()) continue;
+            Fx.line(e.getLocation().add(0, 1, 0), c, 70, 10, 120);
+            if (++shown >= 6) break;
+        }
+        Fx.puff(c, Particle.REVERSE_PORTAL, 10, 0.6);
+    }
+
+    /** A crescent of water that travels forward and leaves splashes (Water Blade). */
+    public static void wave(Player p, int r, int g, int b, double range) {
+        final Location eye = p.getEyeLocation().subtract(0, 0.4, 0);
+        final Vector dir = p.getEyeLocation().getDirection().normalize();
+        Vector rt = new Vector(-dir.getZ(), 0, dir.getX());
+        if (rt.lengthSquared() < 1e-4) rt = new Vector(1, 0, 0);
+        final Vector right = rt.normalize();
+        new BukkitRunnable() {
+            double d = 1;
+
+            @Override
+            public void run() {
+                for (int s = 0; s < 2; s++) {
+                    d += 1.25;
+                    Location c = eye.clone().add(dir.clone().multiply(d));
+                    if (!c.getBlock().isPassable() || d > range) {
+                        cancel();
+                        return;
+                    }
+                    for (double u = -1.8; u <= 1.8; u += 0.3) {
+                        Location pt = c.clone().add(right.clone().multiply(u)).subtract(dir.clone().multiply(u * u * 0.22));
+                        Fx.dust(pt, r, g, b, 1.6f, 1, 0);
+                        if (Math.abs(u) < 0.2) Fx.puff(pt, Particle.SPLASH, 4, 0.2);
+                    }
+                }
+            }
+        }.runTaskTimer(pl(), 0L, 1L);
     }
 
     /** Glowing trail behind an arrow. */
@@ -121,9 +265,13 @@ public final class Vfx {
         c.getWorld().spawnParticle(Particle.BLOCK, c, n, radius / 2, 0.1, radius / 2, 0.1, bd);
     }
 
+
     public static void column(Location base, double height, int r, int g, int b) {
-        for (double y = 0; y <= height; y += 0.4) {
-            Fx.dust(base.clone().add(0, y, 0), r, g, b, 1.4f, 2, 0.15);
+        for (double y = 0; y <= height; y += 0.3) {
+            double a = y * 4;
+            Fx.dust(base.clone().add(Math.cos(a) * 0.35, y, Math.sin(a) * 0.35), r, g, b, 1.5f, 1, 0.05);
+            Fx.dust(base.clone().add(Math.cos(a + Math.PI) * 0.35, y, Math.sin(a + Math.PI) * 0.35), r, g, b, 1.5f, 1, 0.05);
+            if (y % 0.9 < 0.3) Fx.dust(base.clone().add(0, y, 0), r, g, b, 2.0f, 1, 0.1);
         }
     }
 
@@ -138,6 +286,7 @@ public final class Vfx {
     }
 
     /** Jagged lightning line. */
+
     public static void bolt(Location a, Location b, int r, int g, int bl) {
         Vector d = b.toVector().subtract(a.toVector());
         double len = d.length();
@@ -145,35 +294,61 @@ public final class Vfx {
         int segs = (int) Math.max(2, len / 0.8);
         Vector step = d.clone().multiply(1.0 / segs);
         ThreadLocalRandom rnd = ThreadLocalRandom.current();
+        int gr = Math.min(255, r + (255 - r) / 2), gg = Math.min(255, g + (255 - g) / 2), gb = Math.min(255, bl + (255 - bl) / 2);
         Location prev = a.clone();
         for (int i = 1; i <= segs; i++) {
             Location next = a.clone().add(step.clone().multiply(i));
             if (i < segs) {
-                next.add((rnd.nextDouble() - 0.5) * 0.7, (rnd.nextDouble() - 0.5) * 0.7, (rnd.nextDouble() - 0.5) * 0.7);
+                next.add((rnd.nextDouble() - 0.5) * 0.8, (rnd.nextDouble() - 0.5) * 0.8, (rnd.nextDouble() - 0.5) * 0.8);
             }
             Fx.line(prev, next, r, g, bl);
+            Fx.line(prev.clone().add(0.12, 0, 0.12), next.clone().add(0.12, 0, 0.12), gr, gg, gb);
+            if (i < segs && rnd.nextInt(3) == 0) {
+                Location end = next.clone().add((rnd.nextDouble() - 0.5) * 3, (rnd.nextDouble() - 0.8) * 1.5, (rnd.nextDouble() - 0.5) * 3);
+                Fx.line(next, end, r, g, bl);
+            }
             prev = next;
         }
-        Fx.puff(b, Particle.ELECTRIC_SPARK, 6, 0.3);
+        Fx.puff(b, Particle.ELECTRIC_SPARK, 8, 0.35);
     }
 
     /** Crescent slash in front of the player. */
+
+    /** A crescent that sweeps across the front of the player over a few ticks, with a bright core and a sharp tip. */
     public static void slashArc(Player p, double radius, int r, int g, int b) {
-        Location eye = p.getEyeLocation().subtract(0, 0.4, 0);
-        Vector fwd = p.getEyeLocation().getDirection().setY(0);
-        if (fwd.lengthSquared() < 0.01) return;
-        fwd.normalize();
-        for (int a = -70; a <= 70; a += 10) {
-            Location pt = eye.clone().add(fwd.clone().rotateAroundY(Math.toRadians(a)).multiply(radius));
-            Fx.dust(pt, r, g, b, 1.6f, 2, 0.05);
-            if (a % 30 == 0) Fx.puff(pt, Particle.CRIT, 1, 0.05);
-        }
-        Fx.puff(eye.clone().add(fwd.clone().multiply(radius)), Particle.SWEEP_ATTACK, 1, 0);
+        Vector f0 = p.getEyeLocation().getDirection().setY(0);
+        if (f0.lengthSquared() < 0.01) return;
+        final Vector fwd = f0.normalize();
+        final Location eye = p.getEyeLocation().subtract(0, 0.4, 0);
+        final int cr = Math.min(255, r + (255 - r) / 2), cg = Math.min(255, g + (255 - g) / 2), cb = Math.min(255, b + (255 - b) / 2);
+        new BukkitRunnable() {
+            int step = 0;
+
+            @Override
+            public void run() {
+                for (int k = 0; k < 6; k++) {
+                    int a = -75 + (step * 6 + k) * 5;
+                    if (a > 75) {
+                        Fx.puff(eye.clone().add(fwd.clone().multiply(radius)), Particle.SWEEP_ATTACK, 1, 0);
+                        cancel();
+                        return;
+                    }
+                    Vector dir = fwd.clone().rotateAroundY(Math.toRadians(a));
+                    Location core = eye.clone().add(dir.clone().multiply(radius));
+                    Fx.dust(core, cr, cg, cb, 1.7f, 2, 0.03);
+                    Fx.dust(eye.clone().add(dir.clone().multiply(radius + 0.22)), r, g, b, 1.5f, 1, 0.03);
+                    Fx.dust(eye.clone().add(dir.clone().multiply(radius - 0.22)), r, g, b, 1.3f, 1, 0.03);
+                    if (k % 2 == 0) Fx.puff(core, Particle.CRIT, 1, 0.05);
+                }
+                step++;
+            }
+        }.runTaskTimer(pl(), 0L, 1L);
     }
 
     // ------------------------------------------------------------------ animated effects
 
     /** Ring on the ground that grows from r0 to r1 over the given number of ticks. */
+
     public static void shockwave(Location c, double r0, double r1, int ticks, int r, int g, int b) {
         final Location center = c.clone();
         new BukkitRunnable() {
@@ -182,10 +357,15 @@ public final class Vfx {
             @Override
             public void run() {
                 double rad = r0 + (r1 - r0) * (t + 1) / ticks;
-                int pts = (int) Math.max(12, rad * 10);
+                int pts = (int) Math.max(14, rad * 12);
                 for (int i = 0; i < pts; i++) {
                     double a = 2 * Math.PI * i / pts;
-                    Fx.dust(center.clone().add(Math.cos(a) * rad, 0.15, Math.sin(a) * rad), r, g, b, 1.5f, 1, 0);
+                    double cx = Math.cos(a), sz = Math.sin(a);
+                    Location edge = center.clone().add(cx * rad, 0.15, sz * rad);
+                    Fx.dust(edge, r, g, b, 1.8f, 1, 0);
+                    Fx.dust(edge.clone().add(cx * -0.35, 0.05, sz * -0.35), r, g, b, 1.2f, 1, 0);
+                    if (i % 4 == 0) Fx.dust(edge.clone().add(0, 0.5, 0), r, g, b, 1.4f, 1, 0.05);
+                    if (i % 6 == 0) Fx.puff(edge, Particle.CLOUD, 1, 0.05);
                 }
                 if (++t >= ticks) cancel();
             }
@@ -193,6 +373,7 @@ public final class Vfx {
     }
 
     /** Spinning magic circle with a pentagram on the ground. */
+
     public static void castCircle(Location c, double radius, int ticks, int r, int g, int b) {
         final Location center = c.clone().add(0, 0.1, 0);
         new BukkitRunnable() {
@@ -201,15 +382,29 @@ public final class Vfx {
             @Override
             public void run() {
                 double rot = t * 0.12;
-                for (int i = 0; i < 24; i++) {
-                    double a = 2 * Math.PI * i / 24;
-                    Fx.dust(center.clone().add(Math.cos(a) * radius, 0, Math.sin(a) * radius), r, g, b, 1.1f, 1, 0);
+                for (int i = 0; i < 28; i++) {
+                    double a = 2 * Math.PI * i / 28;
+                    Fx.dust(center.clone().add(Math.cos(a) * radius, 0, Math.sin(a) * radius), r, g, b, 1.2f, 1, 0);
+                    if (i % 2 == 0) {
+                        Fx.dust(center.clone().add(Math.cos(a) * radius * 0.62, 0, Math.sin(a) * radius * 0.62), r, g, b, 0.9f, 1, 0);
+                    }
                 }
-                for (int i = 0; i < 5; i++) {
+                for (int i = 0; i < 5; i++) { // pentagram
                     double a1 = rot + i * 4 * Math.PI / 5;
                     double a2 = rot + (i + 1) * 4 * Math.PI / 5;
                     Fx.line(center.clone().add(Math.cos(a1) * radius * 0.9, 0, Math.sin(a1) * radius * 0.9),
                             center.clone().add(Math.cos(a2) * radius * 0.9, 0, Math.sin(a2) * radius * 0.9), r, g, b);
+                }
+                for (int i = 0; i < 6; i++) { // counter-rotating hexagon
+                    double a1 = -rot * 1.3 + i * Math.PI / 3;
+                    double a2 = a1 + Math.PI / 3;
+                    Fx.line(center.clone().add(Math.cos(a1) * radius * 0.62, 0, Math.sin(a1) * radius * 0.62),
+                            center.clone().add(Math.cos(a2) * radius * 0.62, 0, Math.sin(a2) * radius * 0.62), r, g, b);
+                }
+                for (int i = 0; i < 3; i++) { // rising sparks
+                    double a = rot * 3 + i * 2.1;
+                    Fx.puff(center.clone().add(Math.cos(a) * radius * 0.9, 0.2 + (t % 10) * 0.12, Math.sin(a) * radius * 0.9),
+                            Particle.END_ROD, 1, 0.02);
                 }
                 t += 2;
                 if (t >= ticks) cancel();
@@ -218,6 +413,7 @@ public final class Vfx {
     }
 
     /** Rising double helix that follows an entity. */
+
     public static void helix(Entity follow, double radius, double height, int ticks, int r, int g, int b) {
         new BukkitRunnable() {
             int t = 0;
@@ -229,10 +425,13 @@ public final class Vfx {
                     return;
                 }
                 Location base = follow.getLocation();
-                for (int s = 0; s < 2; s++) {
-                    double a = t * 0.45 + s * Math.PI;
+                for (int s = 0; s < 3; s++) {
+                    double a = t * 0.45 + s * Math.PI * 2 / 3;
                     double y = (t % 20) / 20.0 * height;
-                    Fx.dust(base.clone().add(Math.cos(a) * radius, y, Math.sin(a) * radius), r, g, b, 1.2f, 1, 0);
+                    Location pt = base.clone().add(Math.cos(a) * radius, y, Math.sin(a) * radius);
+                    Fx.dust(pt, r, g, b, 1.3f, 1, 0);
+                    Fx.dust(pt.clone().add(0, -0.25, 0), r, g, b, 0.9f, 1, 0);
+                    if (s == 0) Fx.puff(pt, Particle.END_ROD, 1, 0.02);
                 }
                 if (++t >= ticks) cancel();
             }

@@ -146,7 +146,11 @@ public final class Abilities {
         Vfx.column(c, 3 + 2 * frac, 25, 0, 40);
         Vfx.gravityDust(c.clone().add(0, 1, 0), 60, radius / 2);
         Fx.puff(c, Particle.SQUID_INK, 40, radius / 3);
+        Fx.puff(c.clone().add(0, 1, 0), Particle.WITCH, 40, radius / 3);
+        Fx.puff(c.clone().add(0, 1, 0), Particle.REVERSE_PORTAL, 40, radius / 3);
         Vfx.meteors(c, radius, 4 + (int) (frac * 6));
+        Vfx.cracks(c, radius);
+        Vfx.pillars(c, radius, 10, 4.0, 20, 0, 35);
         c.getWorld().spawnParticle(Particle.EXPLOSION_EMITTER, c, 1);
         Fx.puff(c.clone().add(0, 0.3, 0), Particle.CLOUD, 25, radius / 3);
         Fx.sound(c, "block.anvil.land", 1.2f, 0.6f);
@@ -166,11 +170,13 @@ public final class Abilities {
             pl.roots.apply(t, 4.0, Roots.Style.GRAVITY, 2.0, p);
             Vfx.column(t.getLocation(), 3, 40, 5, 70);
             Vfx.sphere(t.getLocation().add(0, t.getHeight() / 2, 0), Math.max(0.8, t.getHeight() * 0.7), 24, 20, 0, 35);
+            Vfx.cracks(t.getLocation(), 1.8);
         }
         Vfx.castCircle(p.getLocation(), 5, 24, 45, 5, 80);
         Vfx.shockwave(p.getLocation(), 0.5, 5, 10, 45, 5, 80);
         Vfx.gravityDust(p.getLocation().add(0, 1, 0), 40, 2.5);
         Fx.puff(p.getLocation().add(0, 1, 0), Particle.SQUID_INK, 30, 2.5);
+        Fx.puff(p.getLocation().add(0, 1, 0), Particle.WITCH, 30, 2.5);
         Fx.sound(p.getLocation(), "entity.warden.sonic_boom", 0.8f, 0.5f);
     }
 
@@ -485,6 +491,9 @@ public final class Abilities {
         w.spawnParticle(Particle.EXPLOSION_EMITTER, at, 1);
         Fx.puff(at, Particle.LARGE_SMOKE, 20, 0.7);
         Fx.puff(at, Particle.FLAME, 30, radius / 3);
+        Vfx.column(at, 3.5, 255, 140, 40);
+        Vfx.cracks(at, radius);
+        Fx.puff(at.clone().add(0, 1, 0), Particle.CLOUD, 20, 0.8);
         Vfx.shockwave(at, 0.5, radius + 1, 6, 255, 160, 50);
         Vfx.shockwave(at, 0.3, radius, 5, 255, 240, 160);
         Vfx.debris(at, radius, 40);
@@ -889,7 +898,10 @@ public final class Abilities {
         if (pl.mana.sage(p) && !p.isOnGround() && p.getFallDistance() > 0) dmg *= 1.15;
         // Predator creeper trait
         if (attack && pl.spells.hasTrait(p, "CREEPER")) pl.spells.creeperBlast(p, victim);
-        if (attack && k != null) Anim.melee(p, p.getInventory().getItemInMainHand(), k);
+        if (attack && k != null) {
+            Anim.melee(p, p.getInventory().getItemInMainHand(), k);
+            Vfx.melee(p, victim, k);
+        }
 
         e.setDamage(dmg);
     }

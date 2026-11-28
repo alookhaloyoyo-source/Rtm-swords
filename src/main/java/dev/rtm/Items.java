@@ -8,6 +8,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -61,7 +62,7 @@ public final class Items {
     public enum Id {
         // ---- weapons ----
         GRAVITY_HAMMER("Gravity Hammer", NamedTextColor.DARK_PURPLE, Material.NETHERITE_AXE, Kind.HAMMER,
-                "Hold right-click: Slam", "Sneak + right-click: Gravity Pin", "F: Gravity Collapse (100 mana)"),
+                "Hold right-click: Slam", "Sneak + right-click: Gravity Pin", "F: Gravity Collapse (100 mana)", "3D model - toggle with /rtm:3d"),
         CHAIN_SCYTHE("Chain Scythe", NamedTextColor.GRAY, Material.NETHERITE_HOE, Kind.SCYTHE,
                 "Right-click: Hook Pull", "F: Sticky Steel Thread (20 mana)"),
         SOUL_BOW("Soul Bow", NamedTextColor.AQUA, Material.BOW, Kind.BOW,
@@ -250,14 +251,79 @@ public final class Items {
      * Tags the item with a model name (custom_model_data string). The RTM resource pack picks its texture from
      * this tag. Without the pack the tag does nothing and the item looks like its vanilla base item.
      */
+
+    /** The texture name this item should have right now. */
+    public static String expectedModel(ItemMeta m, Id id) {
+        if (id == Id.SHAPESHIFTER) return Shifter.modelFor(Shifter.formOf(m), m);
+        if (id == Id.ELEMENTAL_KATANA) return "elemental_katana_" + elementOf(m).name().toLowerCase();
+        if (id == Id.GRAVITY_HAMMER) return is3d(m) ? "gravity_hammer_3d" : "gravity_hammer";
+        return id.name().toLowerCase();
+    }
+
+    /** The Gravity Hammer (and the Shapeshifter in hammer form) use the 3D model unless switched off with /rtm:3d. */
+    public static boolean is3d(ItemMeta m) {
+        return m.getPersistentDataContainer().getOrDefault(key("model3d"), PersistentDataType.BYTE, (byte) 1) == 1;
+    }
+
+    public static void set3d(ItemStack s, boolean on) {
+        Id id = idOf(s);
+        if (id == null) return;
+        ItemMeta m = s.getItemMeta();
+        m.getPersistentDataContainer().set(key("model3d"), PersistentDataType.BYTE, (byte) (on ? 1 : 0));
+        refreshModel(m, id);
+        s.setItemMeta(m);
+    }
+
+    /** texture-mode in config.yml: "item_model" (default, most reliable) or "custom_model_data". */
+    public static boolean useItemModel() {
+        return !"custom_model_data".equalsIgnoreCase(RtmSwords.get().getConfig().getString("texture-mode", "item_model"));
+    }
+
     public static void refreshModel(ItemMeta m, Id id) {
-        String model;
-        if (id == Id.SHAPESHIFTER) model = Shifter.modelFor(Shifter.formOf(m), m);
-        else if (id == Id.ELEMENTAL_KATANA) model = "elemental_katana_" + elementOf(m).name().toLowerCase();
-        else model = id.name().toLowerCase();
+        String model = expectedModel(m, id);
         CustomModelDataComponent c = m.getCustomModelDataComponent();
         c.setStrings(List.of(model));
         m.setCustomModelDataComponent(c);
+        if (useItemModel()) m.setItemModel(NamespacedKey.fromString("rtm:" + model));
+        else m.setItemModel(null);
+    }
+
+    /** Fixes an RTM item whose texture tag is missing or out of date. Returns true if it changed the item. */
+    public static boolean refreshIfStale(ItemStack s) {
+        Id id = idOf(s);
+        if (id == null) return false;
+        ItemMeta m = s.getItemMeta();
+        String want = expectedModel(m, id);
+        boolean ok = false;
+        if (m.hasCustomModelDataComponent()) {
+            List<String> st = m.getCustomModelDataComponent().getStrings();
+            ok = !st.isEmpty() && st.get(0).equals(want);
+        }
+        if (ok) {
+            if (useItemModel()) {
+                NamespacedKey k = NamespacedKey.fromString("rtm:" + want);
+                ok = m.hasItemModel() && k != null && k.equals(m.getItemModel());
+            } else if (m.hasItemModel()) {
+                ok = false;
+            }
+        }
+        if (ok) return false;
+        refreshModel(m, id);
+        s.setItemMeta(m);
+        return true;
+    }
+
+    /** Repairs every RTM item in a player's inventory. Returns how many were changed. */
+    public static int refreshAll(Player p) {
+        int n = 0;
+        ItemStack[] c = p.getInventory().getContents();
+        for (int i = 0; i < c.length; i++) {
+            if (c[i] != null && refreshIfStale(c[i])) {
+                p.getInventory().setItem(i, c[i]);
+                n++;
+            }
+        }
+        return n;
     }
 
     // ------------------------------------------------------------------ wand

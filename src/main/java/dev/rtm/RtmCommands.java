@@ -20,7 +20,7 @@ import java.util.Locale;
  */
 public final class RtmCommands {
     private static final List<String> TOPICS = List.of("controls", "weapons", "spells", "mana", "items", "recipes", "ritual", "commands");
-    private static final List<String> SUBS = List.of("help", "mana", "cast", "give", "list", "blockdamage", "setmana", "resetcd", "pack", "debug");
+    private static final List<String> SUBS = List.of("help", "mana", "cast", "give", "list", "blockdamage", "setmana", "resetcd", "pack", "debug", "fix", "3d");
 
     private final RtmSwords pl;
 
@@ -128,6 +128,8 @@ public final class RtmCommands {
             case "resetcd" -> resetCd(s, args);
             case "pack" -> pack(s);
             case "debug" -> debug(s);
+            case "fix" -> fix(s);
+            case "3d" -> toggle3d(s);
             default -> {
                 msg(s, "Unknown subcommand '" + sub + "'. Try /rtm:help", NamedTextColor.RED);
             }
@@ -162,7 +164,7 @@ public final class RtmCommands {
             }
             case "weapons" -> {
                 head(s, "Weapons (damage in points, 2 = 1 heart)");
-                line(s, "Gravity Hammer 9 dmg: Slam (8s), Gravity Pin (15s). Spell: Gravity Collapse");
+                line(s, "Gravity Hammer 9 dmg (3D model, toggle /rtm:3d): Slam (8s), Gravity Pin (15s). Spell: Gravity Collapse");
                 line(s, "Chain Scythe 6 dmg, speed 1.9: Hook Pull (6s). Spell: Sticky Steel Thread");
                 line(s, "Soul Bow: each kill = +8% draw speed, +5% damage (max 10). At 10: Speed II + Strength II and a Ghost Volley (7 homing piercing arrows, 6 dmg, burst on impact). Spell: Magic Sense (lock-on 16 / 32 blocks)");
                 line(s, "Elemental Katana 7 dmg: Fire, Ice, Lightning, Earth (sneak + right-click to switch). Spell: Water Blade");
@@ -170,7 +172,7 @@ public final class RtmCommands {
                 line(s, "Shadow Daggers 4 dmg, speed 3.0: Backstab +4. Shadow Dash (6s): 10 blocks, slashes enemies, next hit is a guaranteed backstab. Spell: Great Sage");
                 line(s, "Cannon Gauntlet 3 dmg: Blast Punch 10 dmg (5s, 1 gunpowder). Spell: Mana Cannon");
                 line(s, "Vampire Blade 4 dmg (8 at night): lifesteal, hits cause bleeding (up to 3 stacks, 1 dmg/s each, 5s), Blood Surge (20s). Spell: Predator");
-                line(s, "Combo Whip 3 dmg, reach 5: combo up to +5, finisher lash (8s). Spell: Black Lightning");
+                line(s, "Combo Whip 3 dmg, reach 5: combo up to +5, finisher lash (8s). Spell: Black Lightning (real black lightning bolts)");
                 line(s, "Shapeshifter: every weapon and 4 tools in one item. Spell: Slime Form (you turn into a blue slime)");
                 line(s, "Mana Wand: casts the sword-free spells only (Blink, Mend, Mana Shield, Arcane Bolt)");
             }
@@ -222,6 +224,8 @@ public final class RtmCommands {
                 line(s, "/rtm:list   list item ids");
                 line(s, "/rtm:pack   re-send the resource pack (textures)");
                 line(s, "/rtm:debug   show the held item's texture tag");
+                line(s, "/rtm:fix   repair the textures of all RTM items in your inventory");
+                line(s, "/rtm:3d   toggle the Gravity Hammer's 3D model (hold the hammer or Shapeshifter)");
                 line(s, "/rtm:give <item> [amount] [player]   (admin)");
                 line(s, "/rtm:setmana <max mana> [player]   (admin)");
                 line(s, "/rtm:resetcd [player]   (admin)");
@@ -294,6 +298,7 @@ public final class RtmCommands {
         else msg(p, "No resource pack URL is set. An admin must set resource-pack.url in plugins/RTM_Swords_Mod/config.yml", NamedTextColor.YELLOW);
     }
 
+
     private void debug(CommandSender s) {
         Player p = player(s);
         if (p == null) return;
@@ -303,13 +308,37 @@ public final class RtmCommands {
             msg(p, "Hold an RTM item in your main hand.", NamedTextColor.YELLOW);
             return;
         }
-        String model = "none";
+        String have = "none";
         if (it.getItemMeta().hasCustomModelDataComponent()) {
             List<String> strings = it.getItemMeta().getCustomModelDataComponent().getStrings();
-            if (!strings.isEmpty()) model = strings.get(0);
+            if (!strings.isEmpty()) have = strings.get(0);
         }
-        msg(p, "Item: " + id.name().toLowerCase(Locale.ROOT) + "   texture tag: " + model
-                + "   (the resource pack must define this tag)", NamedTextColor.AQUA);
+        String want = Items.expectedModel(it.getItemMeta(), id);
+        msg(p, "Item: " + id.name().toLowerCase(Locale.ROOT) + "   tag: " + have + "   expected: " + want
+                + "   mode: " + (Items.useItemModel() ? "item_model" : "custom_model_data")
+                + (have.equals(want) ? "   (OK)" : "   (STALE - run /rtm:fix)"), NamedTextColor.AQUA);
+    }
+
+    private void toggle3d(CommandSender s) {
+        Player p = player(s);
+        if (p == null) return;
+        ItemStack it = p.getInventory().getItemInMainHand();
+        Items.Id id = Items.idOf(it);
+        if (id != Items.Id.GRAVITY_HAMMER && id != Items.Id.SHAPESHIFTER) {
+            msg(p, "Hold the Gravity Hammer (or the Shapeshifter) to toggle its 3D model.", NamedTextColor.YELLOW);
+            return;
+        }
+        boolean on = !Items.is3d(it.getItemMeta());
+        Items.set3d(it, on);
+        p.getInventory().setItemInMainHand(it);
+        msg(p, "Gravity Hammer 3D model: " + (on ? "ON" : "OFF"), NamedTextColor.LIGHT_PURPLE);
+    }
+
+    private void fix(CommandSender s) {
+        Player p = player(s);
+        if (p == null) return;
+        int n = Items.refreshAll(p);
+        msg(p, n == 0 ? "All your RTM items are already up to date." : "Updated " + n + " RTM item(s). Re-equip them if the texture does not change.", NamedTextColor.GREEN);
     }
 
     // ------------------------------------------------------------------ admin

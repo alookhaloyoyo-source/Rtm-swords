@@ -6,5 +6,10 @@
 resource-pack:
   url: ""
   # SHA-1 of the zip (40 letters/numbers). Optional but recommended so clients cache the pack.
-  # The pack zip that came with the mod has: 62c932e38b170e4fb9fed045bab6cf36c4f58806
+  # The pack zip that came with the mod has: 6c4a756d5153d7ecb7a7ccb25cd117a98cee98a7
   sha1: ""
+
+# How items get their texture from the resource pack:
+#   item_model        (recommended) items use their own model from the pack; nothing else can override them.
+#   custom_model_data older method that changes the vanilla item model. Items look vanilla without the pack.
+texture-mode: item_model

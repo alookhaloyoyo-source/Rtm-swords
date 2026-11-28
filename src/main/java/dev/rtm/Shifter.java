@@ -91,7 +91,7 @@ public final class Shifter {
             case MACE -> "shapeshifter_mace";
             case SOUL_BOW -> "shapeshifter_bow";
             case BOOMERANG_AXE -> "boomerang_axe";
-            case GRAVITY_HAMMER -> "gravity_hammer";
+            case GRAVITY_HAMMER -> Items.is3d(m) ? "gravity_hammer_3d" : "gravity_hammer";
             case CANNON_GAUNTLET -> "cannon_gauntlet";
             case SHADOW_DAGGERS -> "shadow_daggers";
             case ELEMENTAL_KATANA -> "elemental_katana_" + Items.elementOf(m).name().toLowerCase();
